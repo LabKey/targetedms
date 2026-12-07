@@ -4116,79 +4116,19 @@ public class TargetedMSController extends SpringActionController
         }
     }
 
-    public static class SkylinePipelinePathForm extends PipelinePathForm
-    {
-        private String[] _proteinRepresentative = new String[0];
-        private String[] _peptideRepresentative = new String[0];
-
-        public String[] getProteinRepresentative()
-        {
-            return _proteinRepresentative;
-        }
-
-        public void setProteinRepresentative(String[] representative)
-        {
-            _proteinRepresentative = representative;
-        }
-
-        public String[] getPeptideRepresentative()
-        {
-            return _peptideRepresentative;
-        }
-
-        public void setPeptideRepresentative(String[] peptideRepresentative)
-        {
-            _peptideRepresentative = peptideRepresentative;
-        }
-    }
-
-    @RequiresPermission(InsertPermission.class)
-    public static class SkylineDocUploadOptionsAction extends FormViewAction<SkylinePipelinePathForm>
-    {
-        @Override
-        public void validateCommand(SkylinePipelinePathForm form, Errors errors)
-        {
-        }
-
-        @Override
-        public ModelAndView getView(SkylinePipelinePathForm form, boolean reshow, BindException errors)
-        {
-            form.getValidatedFiles(getContainer());
-            return new JspView<>("/org/labkey/targetedms/view/confirmImport.jsp", form, errors);
-        }
-
-        @Override
-        public boolean handlePost(SkylinePipelinePathForm form, BindException errors)
-        {
-            return false;
-        }
-
-        @Override
-        public URLHelper getSuccessURL(SkylinePipelinePathForm form)
-        {
-            throw new UnsupportedOperationException();
-        }
-
-        @Override
-        public void addNavTrail(NavTree root)
-        {
-            root.addChild("Confirm TargetedMS Data Import");
-        }
-    }
-
     // ------------------------------------------------------------------------
     // Document upload action
     // ------------------------------------------------------------------------
     @RequiresPermission(InsertPermission.class)
-    public class SkylineDocUploadAction extends FormHandlerAction<SkylinePipelinePathForm>
+    public class SkylineDocUploadAction extends FormHandlerAction<PipelinePathForm>
     {
         @Override
-        public void validateCommand(SkylinePipelinePathForm form, Errors errors)
+        public void validateCommand(PipelinePathForm form, Errors errors)
         {
         }
 
         @Override
-        public boolean handlePost(SkylinePipelinePathForm form, BindException errors) throws Exception
+        public boolean handlePost(PipelinePathForm form, BindException errors) throws Exception
         {
             for (Path path : form.getValidatedPaths(getContainer(), false))
             {
@@ -4213,7 +4153,7 @@ public class TargetedMSController extends SpringActionController
         }
 
         @Override
-        public ActionURL getSuccessURL(SkylinePipelinePathForm form)
+        public ActionURL getSuccessURL(PipelinePathForm form)
         {
             return urlProvider(PipelineUrls.class).urlBegin(getContainer());
         }
