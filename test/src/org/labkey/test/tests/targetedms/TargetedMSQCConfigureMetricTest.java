@@ -111,7 +111,7 @@ public class TargetedMSQCConfigureMetricTest extends TargetedMSPremiumTest
 
         // Break the query and force a recaching
         goToSchemaBrowser();
-        editQuerySource("targetedms", metricName).setSource("SELECT * FROM AQCTest_Metric_Bad").clickSaveExpectingError();
+        editQuerySourceAndProperties("targetedms", metricName).setSource("SELECT * FROM AQCTest_Metric_Bad").clickSaveExpectingError();
         configureQCMetrics = goToDashboard().getQcPlotsWebPart().clickConfigureQCMetrics();
         configureQCMetrics.clearMetricCache();
 
