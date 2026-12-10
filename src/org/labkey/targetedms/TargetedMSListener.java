@@ -17,7 +17,9 @@ package org.labkey.targetedms;
 
 import org.labkey.api.data.Container;
 import org.labkey.api.data.ContainerManager;
+import org.labkey.api.data.SQLFragment;
 import org.labkey.api.data.SqlExecutor;
+import org.labkey.api.data.TableInfo;
 import org.labkey.api.security.User;
 import org.labkey.targetedms.parser.speclib.LibSpectrumReader;
 
@@ -36,40 +38,45 @@ public class TargetedMSListener implements ContainerManager.ContainerListener
         TargetedMSManager.deleteIncludingExperimentWrapper(c, user);
 
         // Clean up QC annotations
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCAnnotation() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCAnnotationType() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoQCAnnotation(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoQCAnnotationType(), c);
 
         // Clean up Guide Sets
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoGuideSet() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoGuideSet(), c);
 
         // Clean up any orphaned iRT scales
         TargetedMSManager.deleteiRTscales(c);
 
         // Clean up AutoQCPing
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoAutoQCPing() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoAutoQCPing(), c);
 
         //Clean up QC enabled metrics
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCEnabledMetrics() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoQCEnabledMetrics(), c);
 
         // Clean up Metric Configurations
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCMetricConfiguration() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoQCMetricConfiguration(), c);
 
         //Clean up Excluded Precursors
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoExcludedPrecursors() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoExcludedPrecursors(), c);
 
         LibSpectrumReader.clearLibCache(c);
 
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCEmailNotifications() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoInstrumentNickname() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoQCEmailNotifications(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoInstrumentNickname(), c);
 
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoInstrumentUsagePayment() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoInstrumentSchedule() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoProjectPaymentMethod() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoProjectResearcher() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoMSProject() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoInstrumentRate() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoMSInstrument() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoPaymentMethod() + " WHERE Container = ?", c);
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoRateType() + " WHERE Container = ?", c);
+        deleteForContainer(TargetedMSManager.getTableInfoInstrumentUsagePayment(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoInstrumentSchedule(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoProjectPaymentMethod(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoProjectResearcher(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoMSProject(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoInstrumentRate(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoMSInstrument(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoPaymentMethod(), c);
+        deleteForContainer(TargetedMSManager.getTableInfoRateType(), c);
+    }
+
+    private static void deleteForContainer(TableInfo table, Container c)
+    {
+        new SqlExecutor(TargetedMSManager.getSchema()).execute(new SQLFragment().DELETE_FROM().append(table).WHERE().unsafeAppend("Container = ?", c));
     }
 }

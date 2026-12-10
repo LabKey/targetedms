@@ -1191,7 +1191,11 @@ public class TargetedMSManager
     /** Delete all of the TargetedMS runs in the container, including their experiment run wrappers */
     public static void deleteIncludingExperimentWrapper(Container c, User user)
     {
-        List<Long> runIds = new SqlSelector(getSchema(), "SELECT Id FROM " + getTableInfoRuns() + " WHERE Container = ?", c).getArrayList(Long.class);
+        SQLFragment sql = new SQLFragment()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(getTableInfoRuns())
+                .WHERE().unsafeAppend("Container = ?", c);
+        List<Long> runIds = new SqlSelector(getSchema(), sql).getArrayList(Long.class);
 
         if (runIds.isEmpty())
             return;
@@ -1496,20 +1500,22 @@ public class TargetedMSManager
         return null;
     }
 
-    private static String getDependentSampleFileReplicateDeleteSql(TableInfo fromTable, String replicateId, Container container)
+    private static SQLFragment getDependentSampleFileReplicateDeleteSql(TableInfo fromTable, String replicateId, Container container)
     {
-        SQLFragment sql = new SQLFragment("DELETE FROM " + fromTable + " WHERE " + replicateId + " IN (").append(getEmptyReplicateIdsSql(container, "Id")).append(")");
-        return sql.getSQL();
+        return new SQLFragment()
+                .DELETE_FROM().append(fromTable)
+                .WHERE().appendIdentifier(replicateId).IN().append(getEmptyReplicateIdsSql(container, "Id"));
     }
 
     private static void deletePredictorsForUnusedReplicates(Container container)
     {
-        execute("DELETE FROM " + getTableInfoPredictor() + " WHERE " +
-                "Id IN (" + getEmptyReplicateIdsSql(container, "CePredictorId") + ") OR " +
-                "Id IN (" + getEmptyReplicateIdsSql(container, "DpPredictorId") + ")");
+        execute(new SQLFragment()
+                .DELETE_FROM().append(getTableInfoPredictor())
+                .WHERE().unsafeAppend("Id").IN().append(getEmptyReplicateIdsSql(container, "CePredictorId"))
+                .OR().unsafeAppend("Id").IN().append(getEmptyReplicateIdsSql(container, "DpPredictorId")));
     }
 
-    private static String getEmptyReplicateIdsSql(Container container, String selectColumn)
+    private static SQLFragment getEmptyReplicateIdsSql(Container container, String selectColumn)
     {
         // Get all the replicates in this container which no longer have any sample files. 
         SQLFragment sql = new SQLFragment("( SELECT rep.").append(selectColumn).append(" FROM targetedms.replicate rep ");
@@ -1517,7 +1523,7 @@ public class TargetedMSManager
         sql.append(" INNER JOIN targetedms.runs r on rep.runId = r.Id ");
         sql.append(" WHERE r.container = ").appendValue(container);
         sql.append(" AND sf.ReplicateId IS NULL )"); // No sample files for this replicate
-        return sql.getSQL();
+        return sql;
     }
 
     private static boolean fileIsReferenced(@NotNull URI uri)
@@ -1715,7 +1721,7 @@ public class TargetedMSManager
         execute(getTempChromInfoIdsDependentDeleteSql(getTableInfoTransitionChromInfo(), "Id", transitionChromInfoIdsTempTableName));
 
         // Delete the temporary table
-        new SqlExecutor(TargetedMSSchema.getSchema()).execute("DROP TABLE " + transitionChromInfoIdsTempTableName);
+        new SqlExecutor(TargetedMSSchema.getSchema()).execute(SQLFragment.unsafe("DROP TABLE ").appendIdentifier(transitionChromInfoIdsTempTableName));
         _log.debug("Deleted old data from TransitionChromInfo and dependent tables.");
 
 
@@ -1737,7 +1743,7 @@ public class TargetedMSManager
         execute(getTempChromInfoIdsDependentDeleteSql(getTableInfoPrecursorChromInfo(), "Id", precursorChromInfoIdsTempTableName));
 
         // Delete the temporary table
-        new SqlExecutor(TargetedMSSchema.getSchema()).execute("DROP TABLE " + precursorChromInfoIdsTempTableName);
+        new SqlExecutor(TargetedMSSchema.getSchema()).execute(SQLFragment.unsafe("DROP TABLE ").appendIdentifier(precursorChromInfoIdsTempTableName));
         _log.debug("Deleted old data from PrecursorChromInfo and dependent tables.");
 
 
@@ -1760,9 +1766,10 @@ public class TargetedMSManager
     {
         final String suffix = StringUtilsLabKey.getPaddedUniquifier(9);
         final String tempTableName = TargetedMSManager.getSqlDialect().getTempTablePrefix() +  tempTableNamePrefix + suffix;
-        new SqlExecutor(TargetedMSSchema.getSchema()).execute("CREATE " +
-                TargetedMSManager.getSqlDialect().getTempTableKeyword() + " TABLE " + tempTableName +
-                " ( Id BIGINT NOT NULL PRIMARY KEY )");
+        new SqlExecutor(TargetedMSSchema.getSchema()).execute(SQLFragment.unsafe("CREATE ")
+                .append(TargetedMSManager.getSqlDialect().getTempTableKeywordAsSql())
+                .unsafeAppend(" TABLE ").appendIdentifier(tempTableName)
+                .unsafeAppend(" ( Id BIGINT NOT NULL PRIMARY KEY )"));
 
         SQLFragment insertSql = new SQLFragment("INSERT INTO ").append(tempTableName)
                 .append(" (Id) ")
@@ -1936,7 +1943,7 @@ public class TargetedMSManager
         List<Long> deletedRunIds = new SqlSelector(getSchema(), sql).getArrayList(Long.class);
 
         // Delete from runs
-        execute("DELETE FROM " + getTableInfoRuns() + " WHERE Deleted = ?", true);
+        execute(new SQLFragment().DELETE_FROM().append(getTableInfoRuns()).WHERE().unsafeAppend("Deleted = ?", true));
 
         // Remove any cached results for the deleted runs
         if (!deletedRunIds.isEmpty())
@@ -1960,22 +1967,28 @@ public class TargetedMSManager
 
     public static void deletePrecursorChromInfoDependent(TableInfo tableInfo)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE PrecursorChromInfoId IN (SELECT pci.Id FROM " + getTableInfoPrecursorChromInfo() + " pci "+
-                " INNER JOIN " + getTableInfoSampleFile() + " s ON pci.SampleFileId = s.Id " +
-                " INNER JOIN " + getTableInfoReplicate() + " rep ON s.ReplicateId = rep.Id " +
-                " INNER JOIN " + getTableInfoRuns() + " r ON rep.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("PrecursorChromInfoId").IN().LP()
+                .SELECT().unsafeAppend("pci.Id")
+                .FROM().append(getTableInfoPrecursorChromInfo(), "pci")
+                .INNER_JOIN().append(getTableInfoSampleFile(), "s").ON().unsafeAppend("pci.SampleFileId = s.Id")
+                .INNER_JOIN().append(getTableInfoReplicate(), "rep").ON().unsafeAppend("s.ReplicateId = rep.Id")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("rep.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     public static void deleteGeneralMoleculeChromInfoDependent(TableInfo tableInfo)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE PeptideChromInfoId IN (SELECT mci.Id FROM " + getTableInfoGeneralMoleculeChromInfo() + " mci "+
-                " INNER JOIN " + getTableInfoSampleFile() + " s ON mci.SampleFileId = s.Id " +
-                " INNER JOIN " + getTableInfoReplicate() + " rep ON s.ReplicateId = rep.Id " +
-                " INNER JOIN " + getTableInfoRuns() + " r ON rep.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("PeptideChromInfoId").IN().LP()
+                .SELECT().unsafeAppend("mci.Id")
+                .FROM().append(getTableInfoGeneralMoleculeChromInfo(), "mci")
+                .INNER_JOIN().append(getTableInfoSampleFile(), "s").ON().unsafeAppend("mci.SampleFileId = s.Id")
+                .INNER_JOIN().append(getTableInfoReplicate(), "rep").ON().unsafeAppend("s.ReplicateId = rep.Id")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("rep.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     public static void deleteGeneralTransitionDependent(TableInfo tableInfo, String colName, SQLFragment whereClause)
@@ -1999,43 +2012,59 @@ public class TargetedMSManager
 
     private static void deleteGeneralPrecursorDependent(TableInfo tableInfo, String colName)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE " + colName + " IN (SELECT gp.Id FROM " + getTableInfoGeneralPrecursor() + " gp "+
-                " INNER JOIN " + getTableInfoGeneralMolecule() + " gm ON gp.GeneralMoleculeId = gm.Id " +
-                " INNER JOIN " + getTableInfoPeptideGroup() + " pg ON gm.PeptideGroupId = pg.Id " +
-                " INNER JOIN " + getTableInfoRuns() + " r ON pg.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().appendIdentifier(colName).IN().LP()
+                .SELECT().unsafeAppend("gp.Id")
+                .FROM().append(getTableInfoGeneralPrecursor(), "gp")
+                .INNER_JOIN().append(getTableInfoGeneralMolecule(), "gm").ON().unsafeAppend("gp.GeneralMoleculeId = gm.Id")
+                .INNER_JOIN().append(getTableInfoPeptideGroup(), "pg").ON().unsafeAppend("gm.PeptideGroupId = pg.Id")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("pg.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     private static void deleteGeneralMoleculeDependent(TableInfo tableInfo, String colName)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE " + colName + " IN (SELECT gm.Id FROM " + getTableInfoGeneralMolecule() + " gm "+
-                " INNER JOIN " + getTableInfoPeptideGroup() + " pg ON gm.PeptideGroupId = pg.Id " +
-                " INNER JOIN " + getTableInfoRuns() + " r ON pg.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().appendIdentifier(colName).IN().LP()
+                .SELECT().unsafeAppend("gm.Id")
+                .FROM().append(getTableInfoGeneralMolecule(), "gm")
+                .INNER_JOIN().append(getTableInfoPeptideGroup(), "pg").ON().unsafeAppend("gm.PeptideGroupId = pg.Id")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("pg.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     private static void deletePeptideGroupDependent(TableInfo tableInfo)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE PeptideGroupId IN (SELECT pg.Id FROM " + getTableInfoPeptideGroup() + " pg "+
-                " INNER JOIN " + getTableInfoRuns() + " r ON pg.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("PeptideGroupId").IN().LP()
+                .SELECT().unsafeAppend("pg.Id")
+                .FROM().append(getTableInfoPeptideGroup(), "pg")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("pg.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     private static void deleteRunDependent(TableInfo tableInfo)
     {
-        execute("DELETE FROM " + tableInfo + " WHERE RunId IN (SELECT Id FROM " +
-                getTableInfoRuns() + " WHERE Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("RunId").IN().LP()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(getTableInfoRuns())
+                .WHERE().unsafeAppend("Deleted = ?", true).RP());
     }
 
     private static void deleteReplicateDependent(TableInfo tableInfo)
     {
-        execute(" DELETE FROM " + tableInfo +
-                " WHERE ReplicateId IN (SELECT rep.Id FROM " + getTableInfoReplicate() + " rep "+
-                " INNER JOIN " + getTableInfoRuns() + " r ON rep.RunId = r.Id " +
-                " WHERE r.Deleted = ?)", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("ReplicateId").IN().LP()
+                .SELECT().unsafeAppend("rep.Id")
+                .FROM().append(getTableInfoReplicate(), "rep")
+                .INNER_JOIN().append(getTableInfoRuns(), "r").ON().unsafeAppend("rep.RunId = r.Id")
+                .WHERE().unsafeAppend("r.Deleted = ?", true).RP());
     }
 
     private static void deleteSampleFileDependent(TableInfo tableInfo)
@@ -2045,11 +2074,22 @@ public class TargetedMSManager
 
     private static void deleteTransitionPredictionSettingsDependent()
     {
-        execute("DELETE FROM " + getTableInfoPredictorSettings() + " WHERE PredictorId IN (SELECT Id FROM " +
-                getTableInfoPredictor() + " WHERE " +
-                "Id IN (SELECT CePredictorId FROM " + getTableInfoTransitionPredictionSettings() + " tps, " + getTableInfoRuns() + " r WHERE r.Id = tps.RunId AND r.Deleted = ?)" +
-                "OR Id IN (SELECT DpPredictorId FROM " + getTableInfoTransitionPredictionSettings() + " tps, " + getTableInfoRuns() + " r WHERE r.Id = tps.RunId AND r.Deleted = ?))"
-                , true, true);
+        SQLFragment cePredictorIds = new SQLFragment()
+                .SELECT().unsafeAppend("CePredictorId")
+                .FROM().append(getTableInfoTransitionPredictionSettings(), "tps").COMMA().append(getTableInfoRuns(), "r")
+                .WHERE().unsafeAppend("r.Id = tps.RunId AND r.Deleted = ?", true);
+        SQLFragment dpPredictorIds = new SQLFragment()
+                .SELECT().unsafeAppend("DpPredictorId")
+                .FROM().append(getTableInfoTransitionPredictionSettings(), "tps").COMMA().append(getTableInfoRuns(), "r")
+                .WHERE().unsafeAppend("r.Id = tps.RunId AND r.Deleted = ?", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(getTableInfoPredictorSettings())
+                .WHERE().unsafeAppend("PredictorId").IN().LP()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(getTableInfoPredictor())
+                .WHERE().unsafeAppend("Id").IN().LP().append(cePredictorIds).RP()
+                .OR().unsafeAppend("Id").IN().LP().append(dpPredictorIds).RP()
+                .RP());
 
         List<Long> predictorsToDelete = getPredictorsToDelete();
 
@@ -2066,35 +2106,49 @@ public class TargetedMSManager
 
     private static void deleteIsolationSchemeDependent(TableInfo tableInfo)
     {
-        execute("DELETE FROM " + tableInfo + " WHERE IsolationSchemeId IN (SELECT Id FROM " +
-                getTableInfoIsolationScheme() + " WHERE RunId IN (SELECT Id FROM " + getTableInfoRuns() + " WHERE Deleted = ?))", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("IsolationSchemeId").IN().LP().append(getIdsInDeletedRunsSql(getTableInfoIsolationScheme())).RP());
+    }
+
+    /** SELECT of the Ids in a run-dependent table whose run is marked deleted */
+    private static SQLFragment getIdsInDeletedRunsSql(TableInfo runDependent)
+    {
+        return new SQLFragment()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(runDependent)
+                .WHERE().unsafeAppend("RunId").IN().LP()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(getTableInfoRuns())
+                .WHERE().unsafeAppend("Deleted = ?", true).RP();
     }
 
     private static void deleteDriftTimePredictionSettingsDependent(TableInfo tableInfo)
     {
-        execute("DELETE FROM " + tableInfo + " WHERE DriftTimePredictionSettingsId IN (SELECT Id FROM " +
-                getTableInfoDriftTimePredictionSettings() + " WHERE RunId IN (SELECT Id FROM " + getTableInfoRuns() + " WHERE Deleted = ?))", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("DriftTimePredictionSettingsId").IN().LP().append(getIdsInDeletedRunsSql(getTableInfoDriftTimePredictionSettings())).RP());
     }
 
     private static void deleteListDefinitionIdDependent(TableInfo tableInfo)
     {
-        execute("DELETE FROM " + tableInfo + " WHERE ListDefinitionId IN (SELECT Id FROM " + getTableInfoListDefinition() + " WHERE RunId IN (SELECT Id FROM " + getTableInfoRuns() + " WHERE Deleted = ?))", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(tableInfo)
+                .WHERE().unsafeAppend("ListDefinitionId").IN().LP().append(getIdsInDeletedRunsSql(getTableInfoListDefinition())).RP());
     }
 
     private static void deleteListDependent()
     {
-        execute("DELETE FROM " + getTableInfoListItemValue() + " WHERE ListItemId IN" +
-                " (SELECT Id FROM " + getTableInfoListItem() + " WHERE ListDefinitionId IN" +
-                " (SELECT Id FROM " + getTableInfoListDefinition() + " WHERE RunId IN" +
-                " (SELECT Id FROM " + getTableInfoRuns() + " WHERE Deleted = ?)))", true);
+        execute(new SQLFragment()
+                .DELETE_FROM().append(getTableInfoListItemValue())
+                .WHERE().unsafeAppend("ListItemId").IN().LP()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(getTableInfoListItem())
+                .WHERE().unsafeAppend("ListDefinitionId").IN().LP().append(getIdsInDeletedRunsSql(getTableInfoListDefinition())).RP()
+                .RP());
         deleteListDefinitionIdDependent(getTableInfoListItem());
         deleteListDefinitionIdDependent(getTableInfoListColumnDefinition());
         deleteRunDependent(getTableInfoListDefinition());
-    }
-
-    private static void execute(String sql, @NotNull Object... parameters)
-    {
-        new SqlExecutor(getSchema()).execute(sql, parameters);
     }
 
     private static void execute(SQLFragment sql)
@@ -2165,8 +2219,10 @@ public class TargetedMSManager
 
         try (DbScope.Transaction t = getSchema().getScope().ensureTransaction())
         {
-            new SqlExecutor(getSchema()).execute("UPDATE " + getTableInfoRuns() + " SET Description=? WHERE Id = ?",
-                    newDescription, runId);
+            new SqlExecutor(getSchema()).execute(new SQLFragment()
+                    .UPDATE().append(getTableInfoRuns())
+                    .SET().unsafeAppend("Description = ?", newDescription)
+                    .WHERE().unsafeAppend("Id = ?", runId));
             TargetedMSRun run = getRun(runId);
             if (run != null)
             {
@@ -2703,12 +2759,10 @@ public class TargetedMSManager
 
         // Create temp tables to help make the rollups efficient
         SqlExecutor executor = new SqlExecutor(getSchema());
-        executor.execute("CREATE " + getSqlDialect().getTempTableKeyword() + " TABLE " +
-                precursorGroupingsTableName + "(Grouping VARCHAR(300), PrecursorId BIGINT, PeptideGroupId BIGINT)");
-        executor.execute("CREATE " + getSqlDialect().getTempTableKeyword() + " TABLE " +
-                moleculeGroupingsTableName + "(Grouping VARCHAR(300), GeneralMoleculeId BIGINT, PeptideGroupId BIGINT)");
-        executor.execute("CREATE " + getSqlDialect().getTempTableKeyword() + " TABLE " +
-                areasTableName + "(Grouping VARCHAR(300), PeptideGroupId BIGINT, SampleFileId BIGINT, Area REAL)");
+        SQLFragment createTemp = SQLFragment.unsafe("CREATE ").append(getSqlDialect().getTempTableKeywordAsSql()).unsafeAppend(" TABLE ");
+        executor.execute(new SQLFragment(createTemp).appendIdentifier(precursorGroupingsTableName).unsafeAppend("(Grouping VARCHAR(300), PrecursorId BIGINT, PeptideGroupId BIGINT)"));
+        executor.execute(new SQLFragment(createTemp).appendIdentifier(moleculeGroupingsTableName).unsafeAppend("(Grouping VARCHAR(300), GeneralMoleculeId BIGINT, PeptideGroupId BIGINT)"));
+        executor.execute(new SQLFragment(createTemp).appendIdentifier(areasTableName).unsafeAppend("(Grouping VARCHAR(300), PeptideGroupId BIGINT, SampleFileId BIGINT, Area REAL)"));
 
         // Populate the temp tables
         SQLFragment precursorGroupingsSQL = new SQLFragment("INSERT INTO ").append(precursorGroupingsTableName).append("(Grouping, PrecursorId, PeptideGroupId)\n")
@@ -2734,9 +2788,9 @@ public class TargetedMSManager
                 .append("GROUP BY g.grouping, g.PeptideGroupId, pci.SampleFileId"));
 
         // Add indices to temp tables to make them faster to use
-        executor.execute("CREATE INDEX IDX_PrecursorGroupings  ON " + precursorGroupingsTableName + "(PrecursorId, PeptideGroupId, Grouping)");
-        executor.execute("CREATE INDEX IDX_MoleculeGroupings ON " + moleculeGroupingsTableName + "(GeneralMoleculeId, PeptideGroupId, Grouping)");
-        executor.execute("CREATE INDEX IDX_Areas ON " + areasTableName + "(Grouping, PeptideGroupId, SampleFileId)");
+        executor.execute(SQLFragment.unsafe("CREATE INDEX IDX_PrecursorGroupings ON ").appendIdentifier(precursorGroupingsTableName).unsafeAppend("(PrecursorId, PeptideGroupId, Grouping)"));
+        executor.execute(SQLFragment.unsafe("CREATE INDEX IDX_MoleculeGroupings ON ").appendIdentifier(moleculeGroupingsTableName).unsafeAppend("(GeneralMoleculeId, PeptideGroupId, Grouping)"));
+        executor.execute(SQLFragment.unsafe("CREATE INDEX IDX_Areas ON ").appendIdentifier(areasTableName).unsafeAppend("(Grouping, PeptideGroupId, SampleFileId)"));
 
         // Populate the permanent tables
         SQLFragment updatePrecursorSQL = new SQLFragment("UPDATE targetedms.precursorchrominfo SET PrecursorModifiedAreaProportion = \n")
@@ -2776,9 +2830,9 @@ public class TargetedMSManager
         {
             log.info("Cleaning up temp tables");
         }
-        executor.execute("DROP TABLE " + precursorGroupingsTableName);
-        executor.execute("DROP TABLE " + moleculeGroupingsTableName);
-        executor.execute("DROP TABLE " + areasTableName);
+        executor.execute(SQLFragment.unsafe("DROP TABLE ").appendIdentifier(precursorGroupingsTableName));
+        executor.execute(SQLFragment.unsafe("DROP TABLE ").appendIdentifier(moleculeGroupingsTableName));
+        executor.execute(SQLFragment.unsafe("DROP TABLE ").appendIdentifier(areasTableName));
     }
 
     private static final String PTM_RUN_FILTER_MARKER = "/*RunFilter*/ TRUE";
