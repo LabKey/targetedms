@@ -203,10 +203,24 @@ public class ChromatogramDisplayColumnFactory implements DisplayColumnFactory
                 ChromatogramsDataRegion dataRegion = (ChromatogramsDataRegion)ctx.getCurrentRegion();
 
                 A(at(name,FRAGMENT_PREFIX + id )).appendTo(out);
+                String chartStyle = "border: " + (highlight ? "beige" : "white") + " solid 8px; width:" + (_chartWidth + 16) + "px; min-height:" + (_chart_height + 50) + "px";
+                if (ChromatogramsDataRegion.isVegaCompare())
+                {
+                    // SPIKE: JFreeChart on the left, Vega-Lite on the right
+                    String vegaId = domId + "-vega";
+                    String captionStyle = "text-align: center; font-weight: bold; color: #555";
+                    DIV(at(style, "display: flex; gap: 8px"),
+                        DIV(DIV(at(style, captionStyle), "JFreeChart"), DIV(at(alt, "Chromatogram " + sampleName, style, chartStyle).id(domId))),
+                        DIV(DIV(at(style, captionStyle), "Vega-Lite"), DIV(at(style, chartStyle).id(vegaId)))
+                    ).appendTo(out);
+                    DIV(at(style, "text-align: center").id(domLabelId)).appendTo(out);
+                    dataRegion.addSVG(chromAction.getLocalURIString(), domId, domLabelId, vegaId);
+                    return;
+                }
                 DIV(
                     at(
                         alt, "Chromatogram " + sampleName,
-                        style, "border: " + (highlight ? "beige" : "white") + " solid 8px; width:" + (_chartWidth + 16) + "px; min-height:" + (_chart_height + 50) + "px"
+                        style, chartStyle
                     ).id(domId)
                 ).appendTo(out);
                 DIV(

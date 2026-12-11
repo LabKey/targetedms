@@ -35,6 +35,7 @@ import org.labkey.api.util.JavaScriptFragment;
 import org.labkey.api.util.PageFlowUtil;
 import org.labkey.api.util.StringUtilsLabKey;
 import org.labkey.api.util.URLHelper;
+import org.labkey.api.view.HttpView;
 import org.labkey.api.view.NavTree;
 import org.labkey.api.view.ViewContext;
 import org.labkey.api.writer.HtmlWriter;
@@ -136,6 +137,8 @@ public class ChromatogramsDataRegion extends DataRegion
             .append("    LABKEY.targetedms.SVGChart.requestAndRenderSVG(svgInfo.url, document.getElementById(svgInfo.mainId), ")
             .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")"))
             .append(", document.getElementById(svgInfo.labelId));\n")
+            // SPIKE: draw the Vega-Lite copy next to the JFreeChart one
+            .append("    if (svgInfo.vegaId) LABKEY.targetedms.VegaChromatogram.render(svgInfo.url, document.getElementById(svgInfo.vegaId));\n")
             .append("  }\n")
             .append("};\n").append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots();\n");
 
@@ -297,6 +300,18 @@ public class ChromatogramsDataRegion extends DataRegion
         svgInfo.put("mainId", mainId);
         svgInfo.put("labelId", labelId);
         _svgs.put(svgInfo);
+    }
+
+    // SPIKE: Vega-Lite comparison, enabled with vegaCompare=true on the page URL
+    public void addSVG(String url, String mainId, String labelId, String vegaId)
+    {
+        addSVG(url, mainId, labelId);
+        _svgs.getJSONObject(_svgs.length() - 1).put("vegaId", vegaId);
+    }
+
+    public static boolean isVegaCompare()
+    {
+        return HttpView.hasCurrentView() && "true".equals(HttpView.currentRequest().getParameter("vegaCompare"));
     }
 
     public void setLegendElementId(String legendElementId)

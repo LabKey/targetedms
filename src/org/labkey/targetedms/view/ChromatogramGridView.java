@@ -27,5 +27,7 @@ public class ChromatogramGridView extends GridView
 
         addClientDependency(ClientDependency.fromPath("/TargetedMS/css/svgChart.css"));
         addClientDependency(ClientDependency.fromPath("/TargetedMS/js/svgChart.js"));
+        if (ChromatogramsDataRegion.isVegaCompare())
+            addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
     }
 }
