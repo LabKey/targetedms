@@ -23,6 +23,7 @@ import org.labkey.api.data.Container;
 import org.labkey.api.data.ContainerFilter;
 import org.labkey.api.data.DisplayColumn;
 import org.labkey.api.data.DisplayColumnFactory;
+import org.labkey.api.data.SQLFragment;
 import org.labkey.api.data.SqlExecutor;
 import org.labkey.api.query.DefaultQueryUpdateService;
 import org.labkey.api.query.InvalidKeyException;
@@ -85,7 +86,9 @@ public class QCAnnotationTypeTable extends SimpleUserSchema.SimpleTable<Targeted
                         // Rely on the superclass implementation to do the container ownership check. Since
                         // we're transacted, it's OK to do the DELETE first
                         Integer convertedId = (Integer) ConvertUtils.convert(id.toString(), Integer.class);
-                        new SqlExecutor(getSchema()).execute("DELETE FROM " + TargetedMSManager.getTableInfoQCAnnotation() + " WHERE QCAnnotationTypeId = ?", convertedId);
+                        new SqlExecutor(getSchema()).execute(new SQLFragment()
+                                .DELETE_FROM().append(TargetedMSManager.getTableInfoQCAnnotation())
+                                .WHERE().unsafeAppend("QCAnnotationTypeId = ?", convertedId));
                     }
                     catch (ConversionException ignored) {}
                 }

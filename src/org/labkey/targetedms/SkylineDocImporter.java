@@ -2577,8 +2577,10 @@ public class SkylineDocImporter
 
     private void saveRunDocumentSize(TargetedMSRun run)
     {
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("UPDATE " + TargetedMSManager.getTableInfoRuns() + " SET DocumentSize = ? WHERE Id = ?",
-                run.getDocumentSize(), run.getId());
+        new SqlExecutor(TargetedMSManager.getSchema()).execute(new SQLFragment()
+                .UPDATE().append(TargetedMSManager.getTableInfoRuns())
+                .SET().unsafeAppend("DocumentSize = ?", run.getDocumentSize())
+                .WHERE().unsafeAppend("Id = ?", run.getId()));
     }
 
     protected void updateRunStatus(String status)
@@ -2594,8 +2596,10 @@ public class SkylineDocImporter
 
     protected static void updateRunStatus(long runId, String status, int statusId)
     {
-        new SqlExecutor(TargetedMSManager.getSchema()).execute("UPDATE " + TargetedMSManager.getTableInfoRuns() + " SET Status = ?, StatusId = ? WHERE Id = ?",
-                    status, statusId, runId);
+        new SqlExecutor(TargetedMSManager.getSchema()).execute(new SQLFragment()
+                .UPDATE().append(TargetedMSManager.getTableInfoRuns())
+                .SET().unsafeAppend("Status = ?, StatusId = ?", status, statusId)
+                .WHERE().unsafeAppend("Id = ?", runId));
     }
 
     private static final ReentrantLock _schemaLock = new ReentrantLock();

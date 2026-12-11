@@ -40,7 +40,11 @@ public class InstrumentScheduleOverlapTrigger implements Trigger
     {
         validateNoOverlap(newRow, null);
         Number instrument = (Number) newRow.get("Instrument");
-        SqlSelector selector = new SqlSelector(TargetedMSManager.getSchema(), "SELECT Id FROM " + TargetedMSManager.getTableInfoMSInstrument() + " WHERE Id = ? AND Active = ?", instrument, true);
+        SQLFragment sql = new SQLFragment()
+                .SELECT().unsafeAppend("Id")
+                .FROM().append(TargetedMSManager.getTableInfoMSInstrument())
+                .WHERE().unsafeAppend("Id = ? AND Active = ?", instrument, true);
+        SqlSelector selector = new SqlSelector(TargetedMSManager.getSchema(), sql);
         if (!selector.exists())
         {
             throw new ValidationException("Instrument does not exist or is not active");
