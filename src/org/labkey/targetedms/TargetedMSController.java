@@ -189,6 +189,7 @@ import org.labkey.api.writer.HtmlWriter;
 import org.labkey.targetedms.chart.ChromatogramChartMakerFactory;
 import org.labkey.targetedms.chart.ComparisonChartMaker;
 import org.labkey.targetedms.chart.VegaChartSerializer;
+import org.labkey.targetedms.chart.VegaChromatogramData;
 import org.labkey.targetedms.chromlib.ChromatogramLibraryUtils;
 import org.labkey.targetedms.clustergrammer.ClustergrammerClient;
 import org.labkey.targetedms.clustergrammer.ClustergrammerHeatMap;
@@ -2119,6 +2120,18 @@ public class TargetedMSController extends SpringActionController
             {
                 throw new NotFoundException("No PrecursorChromInfo found in this folder for precursorChromInfoId: " + form.getId());
             }
+
+            // SPIKE: JFreeChart-free data for the Vega-Lite chart (peptide precursor, combined graph only)
+            if ("vega".equals(form.getFormat()) && !form.isSplitGraph() && !form.isShowOptimizationPeaks()
+                    && PrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null)
+            {
+                new ApiSimpleResponse(VegaChromatogramData.forPrecursor(pChromInfo, form.isSyncY(), form.isSyncYBasedOnPrecursor(),
+                        form.isSyncX(), getUser(), getContainer())).render(new ApiJsonWriter(response));
+                return;
+            }
+            // SPIKE: old path that reads the built JFreeChart, kept for comparison
+            if ("vegaJfree".equals(form.getFormat()))
+                form.setFormat("vega");
 
             ChromatogramChartMakerFactory factory = new ChromatogramChartMakerFactory();
             factory.setSyncIntensity(form.isSyncY());
