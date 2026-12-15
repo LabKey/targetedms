@@ -188,6 +188,8 @@ import org.labkey.api.view.template.PageConfig;
 import org.labkey.api.writer.HtmlWriter;
 import org.labkey.targetedms.chart.ChromatogramChartMakerFactory;
 import org.labkey.targetedms.chart.ComparisonChartMaker;
+import org.labkey.targetedms.chart.VegaChartSerializer;
+import org.labkey.targetedms.chart.VegaChromatogramData;
 import org.labkey.targetedms.chromlib.ChromatogramLibraryUtils;
 import org.labkey.targetedms.clustergrammer.ClustergrammerClient;
 import org.labkey.targetedms.clustergrammer.ClustergrammerHeatMap;
@@ -2119,6 +2121,18 @@ public class TargetedMSController extends SpringActionController
                 throw new NotFoundException("No PrecursorChromInfo found in this folder for precursorChromInfoId: " + form.getId());
             }
 
+            // SPIKE: JFreeChart-free data for the Vega-Lite chart (peptide precursor, combined graph only)
+            if ("vega".equals(form.getFormat()) && !form.isSplitGraph() && !form.isShowOptimizationPeaks()
+                    && PrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null)
+            {
+                new ApiSimpleResponse(VegaChromatogramData.forPrecursor(pChromInfo, form.isSyncY(), form.isSyncYBasedOnPrecursor(),
+                        form.isSyncX(), getUser(), getContainer())).render(new ApiJsonWriter(response));
+                return;
+            }
+            // SPIKE: old path that reads the built JFreeChart, kept for comparison
+            if ("vegaJfree".equals(form.getFormat()))
+                form.setFormat("vega");
+
             ChromatogramChartMakerFactory factory = new ChromatogramChartMakerFactory();
             factory.setSyncIntensity(form.isSyncY());
             factory.setSyncIntensityBasedOnPrecursor(form.isSyncYBasedOnPrecursor());
@@ -2150,7 +2164,12 @@ public class TargetedMSController extends SpringActionController
         TextTitle title = chart.getTitle();
         String filename = title == null ? "PanoramaPlot" : FileUtil.makeLegalName(title.getText().replace('"', '_'));
 
-        if ("json".equals(form.getFormat()))
+        if ("vega".equals(form.getFormat()))
+        {
+            // SPIKE: raw chart data for the Vega-Lite comparison
+            new ApiSimpleResponse(VegaChartSerializer.toMap(chart)).render(new ApiJsonWriter(response));
+        }
+        else if ("json".equals(form.getFormat()))
         {
             Map<String, Object> jsonPayload = new HashMap<>();
 
@@ -2535,6 +2554,8 @@ public class TargetedMSController extends SpringActionController
             GridView gridView = new GridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
+            if (ChromatogramsDataRegion.isVegaCompare())
+                gridView.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
 
             // Summary charts for the molecule precursor
             SummaryChartBean summaryChartBean = new SummaryChartBean(_run);
@@ -2617,6 +2638,8 @@ public class TargetedMSController extends SpringActionController
             GridView gridView = new GridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
+            if (ChromatogramsDataRegion.isVegaCompare())
+                gridView.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
 
             VBox vbox = new VBox();
             vbox.addView(peptideInfo);

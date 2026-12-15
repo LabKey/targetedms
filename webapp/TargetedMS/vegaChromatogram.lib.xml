@@ -1,0 +1,12 @@
+<libraries xmlns="http://labkey.org/clientLibrary/xml/">
+    <!-- vega-lite ships only a minified UMD build, so both modes use the .min files -->
+    <library compileInProductionMode="false">
+        <script path="TargetedMS/js/lib/vega/vega-6.4.2.min.js"/>
+        <script path="TargetedMS/js/lib/vega/vega-lite-6.5.0.min.js"/>
+        <script path="TargetedMS/js/vegaChromatogram.js"/>
+    </library>
+    <dependencies>
+        <dependency path="vis/vis"/>
+        <dependency path="TargetedMS/js/svgChart.js"/>
+    </dependencies>
+</libraries>
