@@ -88,6 +88,7 @@ public class TargetedMSExperimentTest extends TargetedMSTest
         //small molecule
         importData(SKY_FILE_SMALLMOL_PEP, ++jobCount);
         verifyImportedSmallMoleculeData();
+        verifyPeptideLibraryIcons();
         verifyAttributeGroupIdCalcs();
         testRawFileLinks(SKY_FILE_SMALLMOL_PEP);
         verifyRunDetailLinks();
@@ -456,6 +457,28 @@ public class TargetedMSExperimentTest extends TargetedMSTest
         assertEquals("C5H14NO4P[M+H]", drt.getDataAsText(5, "Fragment"));
         assertEquals("184.0733", drt.getDataAsText(5, "Q3 m/z"));
         assertEquals("1+", drt.getDataAsText(5, "Q3 Z"));
+    }
+
+    // SKY_FILE has library spectra for all 44 peptides; SKY_FILE_SMALLMOL_PEP has the same peptides with none
+    @LogMethod
+    private void verifyPeptideLibraryIcons()
+    {
+        navigateToQuery("targetedms", "query_peptide");
+        verifyPeptideIcons(SKY_FILE, 44, 0);
+        verifyPeptideIcons(SKY_FILE_SMALLMOL_PEP, 0, 44);
+        new DataRegionTable("query", this).clearFilter("File");
+    }
+
+    private void verifyPeptideIcons(String file, int expectedWithLibrary, int expectedWithoutLibrary)
+    {
+        DataRegionTable query = new DataRegionTable("query", this);
+        query.setFilter("File", "Equals", file);
+        query = new DataRegionTable("query", this);
+        assertEquals("Peptides in " + file, expectedWithLibrary + expectedWithoutLibrary, query.getDataRowCount());
+        assertEquals("Peptides with library spectra in " + file, expectedWithLibrary,
+                Locator.tagWithAttributeContaining("img", "src", "/PeptideLib.png").findElements(query).size());
+        assertEquals("Peptides without library spectra in " + file, expectedWithoutLibrary,
+                Locator.tagWithAttributeContaining("img", "src", "/Peptide.png").findElements(query).size());
     }
 
     private void verifyQueries()
