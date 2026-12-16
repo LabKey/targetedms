@@ -27,26 +27,14 @@ import org.labkey.targetedms.TargetedMSManager;
 import org.labkey.targetedms.parser.GeneralMoleculeChromInfo;
 import org.labkey.targetedms.parser.Peptide;
 
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.LongStream;
-import java.util.stream.Stream;
 
 public class PeptideManager
 {
     private static final int CACHE_SIZE = 10;
     private static final Cache<String, SortedIds> PEPTIDE_IDS_WITH_SPECTRA = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Peptide IDs with library spectra");
-
-    // Caches reject raw arrays as mutable, so expose only lookups
-    private record SortedIds(long[] ids)
-    {
-        boolean contains(long id)
-        {
-            return Arrays.binarySearch(ids, id) >= 0;
-        }
-    }
 
     private PeptideManager() {}
 
@@ -272,23 +260,12 @@ public class PeptideManager
         else
         {
             SortedIds peptideIds = PEPTIDE_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, _) -> {
-                SQLFragment libPrecursors = SQLFragment.join(
-                        Stream.of(TargetedMSManager.getTableInfoBibliospec(), TargetedMSManager.getTableInfoHunterLib(),
-                                TargetedMSManager.getTableInfoNistLib(), TargetedMSManager.getTableInfoSpectrastLib(), TargetedMSManager.getTableInfoChromatogramLib())
-                            .map(libTable -> new SQLFragment("SELECT SpectrumLibraryId, PrecursorId FROM ").append(libTable, "lib"))
-                            .toList(),
-                        new SQLFragment(" UNION ALL "));
-
-                SQLFragment sql = new SQLFragment("SELECT DISTINCT pre.GeneralMoleculeId FROM ");
+                SQLFragment sql = SQLFragment.unsafe("SELECT DISTINCT pre.GeneralMoleculeId FROM ");
                 sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" INNER JOIN (").append(libPrecursors).append(") lib ON lib.SpectrumLibraryId = specLib.Id");
-                sql.append(" INNER JOIN ").append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre").append(" ON pre.Id = lib.PrecursorId");
-                sql.append(" WHERE specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-
-                LongStream.Builder ids = LongStream.builder();
-                new SqlSelector(TargetedMSManager.getSchema(), sql).forEach(Long.class, ids::add);
-                return new SortedIds(ids.build().sorted().toArray());
+                sql.unsafeAppend(" INNER JOIN (").append(PrecursorManager.getLibraryPrecursorsSql()).unsafeAppend(") lib ON lib.SpectrumLibraryId = specLib.Id");
+                sql.unsafeAppend(" INNER JOIN ").append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre").unsafeAppend(" ON pre.Id = lib.PrecursorId");
+                sql.unsafeAppend(" WHERE specLib.RunId = ").appendValue(Long.valueOf(runId1));
+                return SortedIds.select(sql);
             });
 
             return peptideIds.contains(peptideId);
