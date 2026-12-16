@@ -21,7 +21,6 @@ import org.labkey.api.cache.CacheManager;
 import org.labkey.api.data.Container;
 import org.labkey.api.data.SQLFragment;
 import org.labkey.api.data.SqlSelector;
-import org.labkey.api.data.TableInfo;
 import org.labkey.api.data.dialect.SqlDialect;
 import org.labkey.api.protein.PeptideCharacteristic;
 import org.labkey.targetedms.TargetedMSManager;
@@ -33,6 +32,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.LongStream;
+import java.util.stream.Stream;
 
 public class PeptideManager
 {
@@ -272,14 +272,12 @@ public class PeptideManager
         else
         {
             SortedIds peptideIds = PEPTIDE_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, _) -> {
-                SQLFragment libPrecursors = new SQLFragment();
-                String union = "";
-                for (TableInfo libTable : List.of(TargetedMSManager.getTableInfoBibliospec(), TargetedMSManager.getTableInfoHunterLib(),
-                        TargetedMSManager.getTableInfoNistLib(), TargetedMSManager.getTableInfoSpectrastLib(), TargetedMSManager.getTableInfoChromatogramLib()))
-                {
-                    libPrecursors.append(union).append("SELECT SpectrumLibraryId, PrecursorId FROM ").append(libTable, "lib");
-                    union = " UNION ALL ";
-                }
+                SQLFragment libPrecursors = SQLFragment.join(
+                        Stream.of(TargetedMSManager.getTableInfoBibliospec(), TargetedMSManager.getTableInfoHunterLib(),
+                                TargetedMSManager.getTableInfoNistLib(), TargetedMSManager.getTableInfoSpectrastLib(), TargetedMSManager.getTableInfoChromatogramLib())
+                            .map(libTable -> new SQLFragment("SELECT SpectrumLibraryId, PrecursorId FROM ").append(libTable, "lib"))
+                            .toList(),
+                        new SQLFragment(" UNION ALL "));
 
                 SQLFragment sql = new SQLFragment("SELECT DISTINCT pre.GeneralMoleculeId FROM ");
                 sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
