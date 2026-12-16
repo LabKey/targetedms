@@ -47,7 +47,9 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -88,6 +90,8 @@ public class TargetedMSExperimentTest extends TargetedMSTest
         //small molecule
         importData(SKY_FILE_SMALLMOL_PEP, ++jobCount);
         verifyImportedSmallMoleculeData();
+        verifyPeptideLibraryIcons();
+        verifyPrecursorLibraryIcons();
         verifyAttributeGroupIdCalcs();
         testRawFileLinks(SKY_FILE_SMALLMOL_PEP);
         verifyRunDetailLinks();
@@ -456,6 +460,59 @@ public class TargetedMSExperimentTest extends TargetedMSTest
         assertEquals("C5H14NO4P[M+H]", drt.getDataAsText(5, "Fragment"));
         assertEquals("184.0733", drt.getDataAsText(5, "Q3 m/z"));
         assertEquals("1+", drt.getDataAsText(5, "Q3 Z"));
+    }
+
+    // SKY_FILE has library spectra for all 44 peptides; SKY_FILE_SMALLMOL_PEP has the same peptides with none
+    @LogMethod
+    private void verifyPeptideLibraryIcons()
+    {
+        navigateToQuery("targetedms", "query_peptide");
+        verifyPeptideIcons(SKY_FILE, 44, 0);
+        verifyPeptideIcons(SKY_FILE_SMALLMOL_PEP, 0, 44);
+        new DataRegionTable("query", this).clearFilter("File");
+    }
+
+    private void verifyPeptideIcons(String file, int expectedWithLibrary, int expectedWithoutLibrary)
+    {
+        DataRegionTable query = new DataRegionTable("query", this);
+        query.setFilter("File", "Equals", file);
+        query = new DataRegionTable("query", this);
+        assertEquals("Peptides in " + file, expectedWithLibrary + expectedWithoutLibrary, query.getDataRowCount());
+        assertEquals("Peptides with library spectra in " + file, expectedWithLibrary,
+                Locator.tagWithAttributeContaining("img", "src", "/PeptideLib.png").findElements(query).size());
+        assertEquals("Peptides without library spectra in " + file, expectedWithoutLibrary,
+                Locator.tagWithAttributeContaining("img", "src", "/Peptide.png").findElements(query).size());
+    }
+
+    // Both files' 88 precursors have chromatograms; only SKY_FILE's have library spectra
+    @LogMethod
+    private void verifyPrecursorLibraryIcons()
+    {
+        String querySql = """
+                SELECT Id, PeptideId, IsotopeLabelId, ModifiedPrecursorDisplayColumn,
+                PeptideId.PeptideGroupId.RunId.File
+                FROM precursor""";
+        createQuery(getProjectName(), "query_precursor_icons", "targetedms", querySql, null, false);
+        navigateToQuery("targetedms", "query_precursor_icons");
+        verifyPrecursorIcons(SKY_FILE, Map.of("TransitionGroupLib.png", 88));
+        verifyPrecursorIcons(SKY_FILE_SMALLMOL_PEP, Map.of("TransitionGroup.png", 88));
+    }
+
+    private void verifyPrecursorIcons(String file, Map<String, Integer> expectedIcons)
+    {
+        DataRegionTable query = new DataRegionTable("query", this);
+        query.setFilter("File", "Equals", file);
+        query = new DataRegionTable("query", this);
+        Map<String, Integer> icons = new TreeMap<>();
+        for (String icon : List.of("TransitionGroupLib.png", "TransitionGroupLibDecoy.png", "spectrum.gif",
+                "TransitionGroup.png", "TransitionGroupDecoy.png", "blank.gif"))
+        {
+            int count = Locator.tagWithAttributeContaining("img", "src", "/" + icon).findElements(query).size();
+            if (count > 0)
+                icons.put(icon, count);
+        }
+        assertEquals("Precursor icons in " + file, new TreeMap<>(expectedIcons), icons);
+        assertEquals("Precursors in " + file, icons.values().stream().mapToInt(Integer::intValue).sum(), query.getDataRowCount());
     }
 
     private void verifyQueries()
