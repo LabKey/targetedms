@@ -1,4 +1,5 @@
 {table}
 Library|Version|Source|License|LabKey Dev|Purpose
-Data Tables|1.10.13|https://datatables.net/|{link:MIT License|https://datatables.net/license/mit}|vsharma|Used for conflict resolution tables in Library folders
+Data Tables|1.13.11|https://datatables.net/|{link:MIT License|https://datatables.net/license/mit}|vsharma|Used for conflict resolution tables in Library folders
+jQuery UI|1.13.3|https://jqueryui.com/|{link:MIT License|https://github.com/jquery/jquery-ui/blob/main/LICENSE.txt}|ankurjuneja|Range sliders and feature tooltips in Passport protein views
 {table}
