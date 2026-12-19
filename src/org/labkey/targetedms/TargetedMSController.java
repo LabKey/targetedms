@@ -4818,6 +4818,13 @@ public class TargetedMSController extends SpringActionController
         }
 
         @Override
+        public ModelAndView getView(RunDetailsForm form, BindException errors) throws Exception
+        {
+            HtmlView loginGate = getGuestLoginGate(getClass(), getViewContext(), getContainer());
+            return loginGate != null ? loginGate : super.getView(form, errors);
+        }
+
+        @Override
         protected QueryView createQueryView(RunDetailsForm form, BindException errors, boolean forExport, String dataRegion)
         {
             TargetedMSSchema schema = new TargetedMSSchema(getUser(), getContainer());

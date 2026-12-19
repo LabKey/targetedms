@@ -51,10 +51,11 @@ public class GuestAccessManager
     /**
      * The actions a site admin can choose to require a login. Each entry is keyed by its action class.
      *
-     * The pages that draw many charts are checked by default. The single-chart image actions and the
-     * precursor table are offered too but are off by default. An admin can also check those to block direct
-     * requests to them during a bot attack (they show up in high volume during an attack because the detail
-     * pages embed many of them).
+     * Pages that display multiple charts are checked by default. Single-chart image actions and precursor and
+     * peptide list pages are also available for selection but are unchecked by default. An administrator can
+     * select these to block direct requests during a bot attack. Chart image requests occur in high volumes
+     * during attacks because each detail page embeds multiple chart images. Bots also frequently request the
+     * list pages directly.
      */
     public enum RestrictableAction
     {
@@ -63,6 +64,7 @@ public class GuestAccessManager
         showMolecule(TargetedMSController.ShowMoleculeAction.class, "Small molecule details page", true),
         showCalibrationCurve(TargetedMSController.ShowCalibrationCurveAction.class, "Calibration curve details page", true),
         showPrecursorList(TargetedMSController.ShowPrecursorListAction.class, "Precursor list page", false),
+        showPeptideList(TargetedMSController.ShowPeptideListAction.class, "Peptide list page", false),
         showPeakAreas(TargetedMSController.ShowPeakAreasAction.class, "Peak areas chart", false),
         showRetentionTimesChart(TargetedMSController.ShowRetentionTimesChartAction.class, "Retention times chart", false),
         precursorChromatogramChart(TargetedMSController.PrecursorChromatogramChartAction.class, "Precursor chromatogram", false),
