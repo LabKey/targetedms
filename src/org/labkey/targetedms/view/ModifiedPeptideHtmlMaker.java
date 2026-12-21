@@ -201,7 +201,7 @@ public class ModifiedPeptideHtmlMaker
                             renderSequenceHtml(parts, labelModColor)
                         )
                     ),
-                    error.isEmpty() ? DOM.DIV(at(DOM.Attribute.style, "color:red;"), error.toString()) : null
+                    !error.isEmpty() ? DOM.DIV(at(DOM.Attribute.style, "color:red;"), error.toString()) : null
                 )
             ),
             allParts);
