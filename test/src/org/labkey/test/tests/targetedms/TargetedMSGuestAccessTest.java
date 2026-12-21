@@ -27,11 +27,9 @@ import org.labkey.test.Locator;
 import org.labkey.test.WebTestHelper;
 import org.labkey.test.util.ApiPermissionsHelper;
 import org.labkey.test.util.LogMethod;
-import org.labkey.test.util.SimpleHttpRequest;
 import org.labkey.test.util.SimpleHttpResponse;
 import org.openqa.selenium.WebElement;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -54,11 +52,12 @@ import static org.labkey.test.util.PermissionsHelper.READER_ROLE;
  *   blocked guest to the standard login page. A blocked guest lands on login.view (the gate runs before
  *   the id is looked up), while an allowed guest renders the real chart at the same URL.
  *
- * The list pages' TSV export URLs are requested directly as a guest (SimpleHttpRequest), not in the browser,
- * because the browser downloads a TSV export as a file instead of displaying it.
+ * The list pages' TSV export URLs are requested directly as a guest (WebTestHelper.getHttpResponse), not in
+ * the browser, because the browser downloads a TSV export as a file instead of displaying it.
  *
- * This does not change the pages that always require a login for guests (e.g. the precursor
- * "all chromatograms" page), which stay blocked no matter what the switch is set to.
+ * This does not change the pages that always require a login for guests (the precursor "all chromatograms"
+ * page, and the transition list page and its TSV export), which stay blocked no matter what the switch is
+ * set to.
  */
 @Category({})
 @BaseWebDriverTest.ClassTimeout(minutes = 3)
@@ -75,9 +74,12 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static final String SHOW_PEPTIDE = "showPeptide";
     private static final String SHOW_PRECURSOR_LIST = "showPrecursorList";
     private static final String SHOW_PEPTIDE_LIST = "showPeptideList";
+    private static final String SHOW_TRANSITION_LIST = "showTransitionList";
 
     // PeptidePrecursorsView.DATAREGION_NAME, the peptide precursor grid on the precursor list page.
     private static final String PRECURSORS_DATA_REGION = "precursors_view";
+    // PeptideTransitionsView.DATAREGION_NAME, the peptide transition grid on the transition list page.
+    private static final String TRANSITIONS_DATA_REGION = "transitions_view";
     private static final String PRECURSOR_CHROMATOGRAM_CHART = "precursorChromatogramChart";
 
     private static final Locator MASTER_SWITCH = Locator.id("tms-require-login-master");
@@ -91,6 +93,8 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static String precursorListExportUrl;  // its TSV export URL (dispatched before the HTML view)
     private static String peptideListUrl;          // showPeptideList HTML page for the same document
     private static String peptideListExportUrl;    // its TSV export URL
+    private static String transitionListUrl;       // showTransitionList HTML page, always blocked for guests
+    private static String transitionListExportUrl; // its TSV export URL, also always blocked
 
     // The site-wide Guest Access state as it was before this test, so the @After restore can put it back
     // exactly (these are root-container properties shared across the whole server, not scoped to this test's
@@ -133,6 +137,10 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         // The peptide list takes the same run id parameter as the precursor list.
         peptideListUrl = precursorListUrl.replace(SHOW_PRECURSOR_LIST, SHOW_PEPTIDE_LIST);
         peptideListExportUrl = peptideListUrl + (peptideListUrl.contains("?") ? "&" : "?") + "exportType=exportRowsTsv";
+        // The transition list also takes the same run id parameter, and has two grids like the precursor list.
+        transitionListUrl = precursorListUrl.replace(SHOW_PRECURSOR_LIST, SHOW_TRANSITION_LIST);
+        transitionListExportUrl = transitionListUrl + (transitionListUrl.contains("?") ? "&" : "?")
+                + "exportType=exportRowsTsv&exportRegion=" + TRANSITIONS_DATA_REGION;
 
         clickAndWait(Locator.linkWithText(TARGET_PROTEIN));
         proteinUrl = getCurrentRelativeURL();
@@ -194,19 +202,21 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     }
 
     @Test
-    public void testGuestAccessToggle() throws IOException
+    public void testGuestAccessToggle()
     {
         // 1. Master OFF: establish the baseline explicitly rather than trusting the ambient site-wide state.
         //    The master switch is a root-container property shared across the whole server, so a prior aborted
         //    run could leave it on; set it off here (we are still signed in as the site admin) so the "guests
         //    can view" checks below are deterministic. Guests can then view the pages and the chart, while the
-        //    always-on page stays blocked.
+        //    always-on pages and the transition list export stay blocked.
         saveGuestAccessSettings(false);
         signOut();
         assertGuestAllowedPage(proteinUrl, TARGET_PROTEIN);
         assertGuestAllowedPage(peptideUrl, TARGET_PEPTIDE);
         assertGuestChartAllowed(chartUrl);
         assertGuestPageBlocked(requiresLoginUrl);
+        assertGuestPageBlocked(transitionListUrl);
+        assertGuestExportBlocked(transitionListExportUrl);
 
         // 2. Master ON, gate the two pages and the chart endpoint: guests are sent to login on all three, and a
         //    signed-in user still sees the page.
@@ -259,6 +269,7 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertGuestPageBlocked(peptideListUrl);
         assertGuestExportBlocked(peptideListExportUrl);
         assertGuestAllowedPage(precursorListUrl, TARGET_PROTEIN);
+        assertGuestExportBlocked(transitionListExportUrl); // always-on export stays blocked regardless of the switch
     }
 
     /**
@@ -302,17 +313,6 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertTrue("Expected the guest login view at " + url, getBodyText().contains(LOGIN_MESSAGE));
     }
 
-    /**
-     * The response to a request made with no credentials, i.e. as a guest. Used for the export URLs, which
-     * a browser downloads as a file instead of displaying.
-     */
-    private SimpleHttpResponse getGuestResponse(String url) throws IOException
-    {
-        SimpleHttpRequest request = new SimpleHttpRequest(WebTestHelper.getBaseURL() + url);
-        request.clearLogin();
-        return request.getResponse();
-    }
-
     /** The Content-Type header of a response, or null if there is none. */
     @Nullable
     private static String getContentType(SimpleHttpResponse response)
@@ -326,9 +326,9 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     }
 
     /** An export a guest can download: a TSV that contains the peptide. */
-    private void assertGuestExportAllowed(String url) throws IOException
+    private void assertGuestExportAllowed(String url)
     {
-        SimpleHttpResponse response = getGuestResponse(url);
+        SimpleHttpResponse response = WebTestHelper.getHttpResponse(url, null, null);
         String contentType = getContentType(response);
         assertTrue("Expected a TSV export at " + url + " but got content type " + contentType,
                 contentType != null && contentType.startsWith("text/tab-separated-values"));
@@ -337,9 +337,9 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     }
 
     /** An export blocked for a guest: the login view is returned instead of the TSV. */
-    private void assertGuestExportBlocked(String url) throws IOException
+    private void assertGuestExportBlocked(String url)
     {
-        String body = getGuestResponse(url).getResponseBody();
+        String body = WebTestHelper.getHttpResponse(url, null, null).getResponseBody();
         // In the HTML source "Login" is a link, so only the text after it appears as one string.
         assertTrue("Expected the guest login view at " + url, body.contains(LOGIN_MESSAGE_AFTER_LINK));
         assertFalse("Guest was unexpectedly served export data at " + url, body.contains(TARGET_PEPTIDE));

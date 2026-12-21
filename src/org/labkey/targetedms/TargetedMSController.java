@@ -4594,12 +4594,12 @@ public class TargetedMSController extends SpringActionController
     public class ShowTransitionListAction extends ShowRunSplitDetailsAction<DocumentTransitionsView>
     {
         @Override
-        public ModelAndView getHtmlView(final RunDetailsForm form, BindException errors) throws Exception
+        public ModelAndView getView(RunDetailsForm form, BindException errors) throws Exception
         {
             return getViewContext().getUser().isGuest()
                     // Require a login to protect public folders against aggressive bots hitting this page on very large documents
                     ? TargetedMSController.getLoginView(getViewContext(), getContainer())
-                    : super.getHtmlView(form, errors);
+                    : super.getView(form, errors);
         }
 
         @Override
