@@ -191,13 +191,19 @@ public class ModifiedPeptideHtmlMaker
 
         AtomicBoolean separator = new AtomicBoolean(false);
 
-        return Pair.of(DOM.createHtmlFragment(
-                DOM.DIV(at(DOM.Attribute.style, "display:inline-block;", DOM.Attribute.title, altSequence),
-                        allParts.stream().map(parts ->
-                                DOM.createHtmlFragment(
-                                        separator.getAndSet(true) ? DOM.BR() : null,
-                                        renderSequenceHtml(parts, labelModColor))),
-                        error.isEmpty() ? DOM.DIV(at(DOM.Attribute.style, "color:red;"), error.toString()) : null)),
+        return Pair.of(
+            HtmlString.of(
+                DOM.DIV(
+                    at(DOM.Attribute.style, "display:inline-block;", DOM.Attribute.title, altSequence),
+                    allParts.stream().map(parts ->
+                        DOM.createHtmlFragment(
+                            separator.getAndSet(true) ? DOM.BR() : null,
+                            renderSequenceHtml(parts, labelModColor)
+                        )
+                    ),
+                    error.isEmpty() ? DOM.DIV(at(DOM.Attribute.style, "color:red;"), error.toString()) : null
+                )
+            ),
             allParts);
     }
 

@@ -171,14 +171,14 @@ public class PassportController extends SpringActionController
                 result.addView(intensityChart);
 
                 HtmlView cvChart = new HtmlView(
-                        DOM.createHtmlFragment(
-                            DOM.DIV("Show:",
-                                    HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("totalCVCheckbox")), "Total CV",
-                                    HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("intraCVCheckbox")), "Average intra-day CV",
-                                    HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("interCVCheckbox")), "Average inter-day CV"
-                            ),
-                            DOM.DIV(DOM.at().cl("exportable-plot").id("cvChart"), "Loading...")
-                        )
+                    DOM.createHtmlFragment(
+                        DOM.DIV("Show:",
+                            HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("totalCVCheckbox")), "Total CV",
+                            HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("intraCVCheckbox")), "Average intra-day CV",
+                            HtmlString.NBSP, HtmlString.NBSP, DOM.INPUT(DOM.at(DOM.Attribute.checked, null).type("checkbox").id("interCVCheckbox")), "Average inter-day CV"
+                        ),
+                        DOM.DIV(DOM.at().cl("exportable-plot").id("cvChart"), "Loading...")
+                    )
                 );
                 cvChart.setTitle("Intensity Coefficient of Variation");
                 cvChart.setFrame(WebPartView.FrameType.PORTAL);

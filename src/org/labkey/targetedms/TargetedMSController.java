@@ -260,8 +260,8 @@ import org.labkey.targetedms.view.ChromatogramGridView;
 import org.labkey.targetedms.view.ChromatogramsDataRegion;
 import org.labkey.targetedms.view.DocumentGeneralMoleculesView;
 import org.labkey.targetedms.view.DocumentPeptideGroupView;
-import org.labkey.targetedms.view.DocumentProteinView;
 import org.labkey.targetedms.view.DocumentPrecursorsView;
+import org.labkey.targetedms.view.DocumentProteinView;
 import org.labkey.targetedms.view.DocumentTransitionsView;
 import org.labkey.targetedms.view.FiguresOfMeritView;
 import org.labkey.targetedms.view.GroupComparisonView;
@@ -4590,10 +4590,13 @@ public class TargetedMSController extends SpringActionController
                                     "Don't have an account? ",
                                     DOM.A(at(style, "font-weight: bold;", href, registerUrl), "Register"));
 
-        return new HtmlView(DOM.createHtmlFragment(
-                DOM.DIV(cl("alert alert-info"),
-                        loginLink,
-                        AuthenticationManager.isRegistrationEnabled() ? registerLink : "")));
+        return new HtmlView(
+            DOM.DIV(
+                cl("alert alert-info"),
+                loginLink,
+                AuthenticationManager.isRegistrationEnabled() ? registerLink : ""
+            )
+        );
     }
 
     /**
@@ -6172,7 +6175,7 @@ public class TargetedMSController extends SpringActionController
             }
             else
             {
-                view = new HtmlView(HtmlString.of("No sequence details available: " + group.getLabel()));
+                view = HtmlView.of("No sequence details available: " + group.getLabel());
             }
             view.render(getViewContext().getRequest(), getViewContext().getResponse());
 
@@ -8274,7 +8277,7 @@ public class TargetedMSController extends SpringActionController
         FiguresOfMeritView.MoleculeInfo moleculeInfo = new TableSelector(tableInfo, filter, null).getObject(FiguresOfMeritView.MoleculeInfo.class);
         if (moleculeInfo == null)
         {
-            HtmlView htmlView = new HtmlView(HtmlString.of("No figures of merit available due to lack of quantitative data"));
+            HtmlView htmlView = HtmlView.of("No figures of merit available due to lack of quantitative data");
             htmlView.setTitle("Figures of Merit");
             htmlView.setFrame(WebPartView.FrameType.PORTAL);
             return htmlView;
