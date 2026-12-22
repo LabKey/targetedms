@@ -131,7 +131,7 @@ protein =
                 // tooltip
                 $( ".feature-aa" ).tooltip({
                     items: ".feature-aa",
-                    tooltipClass:"feature-aa-tooltip",
+                    classes: { "ui-tooltip": "feature-aa-tooltip" },
                     content: function() {
                         var element = $( this );
                         if ( element.attr( "index" ) != null) {
