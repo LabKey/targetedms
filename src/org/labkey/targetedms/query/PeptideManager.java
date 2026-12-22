@@ -30,12 +30,11 @@ import org.labkey.targetedms.parser.Peptide;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
-import java.util.Set;
 
 public class PeptideManager
 {
     private static final int CACHE_SIZE = 10;
-    private static final Cache<String, Set<Long>> PEPTIDE_IDS_WITH_SPECTRA = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Peptide IDs with library spectra");
+    private static final Cache<String, SortedIds> PEPTIDE_IDS_WITH_SPECTRA = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Peptide IDs with library spectra");
 
     private PeptideManager() {}
 
@@ -260,98 +259,13 @@ public class PeptideManager
         }
         else
         {
-            Set<Long> peptideIds = PEPTIDE_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, argument) -> {
-                SQLFragment sql = new SQLFragment("SELECT DISTINCT pep.Id FROM ");
-                sql.append(TargetedMSManager.getTableInfoBibliospec(), "bib");
-                sql.append(" , ");
+            SortedIds peptideIds = PEPTIDE_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, _) -> {
+                SQLFragment sql = SQLFragment.unsafe("SELECT DISTINCT pre.GeneralMoleculeId FROM ");
                 sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralMolecule(), "pep");
-                sql.append(" WHERE ");
-                sql.append(" bib.SpectrumLibraryId = specLib.Id ");
-                sql.append(" AND ");
-                sql.append(" pre.GeneralMoleculeId = pep.Id ");
-                sql.append(" AND ");
-                sql.append(" bib.PrecursorId = pre.Id ");
-                sql.append(" AND ");
-                sql.append(" specLib.RunId = ? ");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT pep.Id FROM ");
-                sql.append(TargetedMSManager.getTableInfoHunterLib(), "hun");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralMolecule(), "pep");
-                sql.append(" WHERE ");
-                sql.append(" hun.SpectrumLibraryId = specLib.Id ");
-                sql.append(" AND ");
-                sql.append(" pre.GeneralMoleculeId = pep.Id ");
-                sql.append(" AND ");
-                sql.append(" hun.PrecursorId = pre.Id ");
-                sql.append(" AND ");
-                sql.append(" specLib.RunId = ? ");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT pep.Id FROM ");
-                sql.append(TargetedMSManager.getTableInfoNistLib(), "nis");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralMolecule(), "pep");
-                sql.append(" WHERE ");
-                sql.append(" nis.SpectrumLibraryId = specLib.Id ");
-                sql.append(" AND ");
-                sql.append(" pre.GeneralMoleculeId = pep.Id ");
-                sql.append(" AND ");
-                sql.append(" nis.PrecursorId = pre.Id ");
-                sql.append(" AND ");
-                sql.append(" specLib.RunId = ? ");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT pep.Id FROM ");
-                sql.append(TargetedMSManager.getTableInfoSpectrastLib(), "sp");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralMolecule(), "pep");
-                sql.append(" WHERE ");
-                sql.append(" sp.SpectrumLibraryId = specLib.Id ");
-                sql.append(" AND ");
-                sql.append(" pre.GeneralMoleculeId = pep.Id ");
-                sql.append(" AND ");
-                sql.append(" sp.PrecursorId = pre.Id ");
-                sql.append(" AND ");
-                sql.append(" specLib.RunId = ? ");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT pep.Id FROM ");
-                sql.append(TargetedMSManager.getTableInfoChromatogramLib(), "ch");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre");
-                sql.append(", ");
-                sql.append(TargetedMSManager.getTableInfoGeneralMolecule(), "pep");
-                sql.append(" WHERE ");
-                sql.append(" ch.SpectrumLibraryId = specLib.Id ");
-                sql.append(" AND ");
-                sql.append(" pre.GeneralMoleculeId = pep.Id ");
-                sql.append(" AND ");
-                sql.append(" ch.PrecursorId = pre.Id ");
-                sql.append(" AND ");
-                sql.append(" specLib.RunId = ? ");
-                sql.add(Long.valueOf(runId1));
-
-                return Set.copyOf(new SqlSelector(TargetedMSManager.getSchema(), sql).getCollection(Long.class));
+                sql.unsafeAppend(" INNER JOIN (").append(PrecursorManager.getLibraryPrecursorsSql()).unsafeAppend(") lib ON lib.SpectrumLibraryId = specLib.Id");
+                sql.unsafeAppend(" INNER JOIN ").append(TargetedMSManager.getTableInfoGeneralPrecursor(), "pre").unsafeAppend(" ON pre.Id = lib.PrecursorId");
+                sql.unsafeAppend(" WHERE specLib.RunId = ").appendValue(Long.valueOf(runId1));
+                return SortedIds.select(sql);
             });
 
             return peptideIds.contains(peptideId);

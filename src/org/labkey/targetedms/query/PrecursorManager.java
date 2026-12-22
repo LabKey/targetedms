@@ -52,13 +52,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 
 public class PrecursorManager
 {
     private static final int CACHE_SIZE = 10; // Cache results for up to 10 runs.
-    private static final Cache<String, Set<Long>> PRECURSOR_IDS_WITH_CHROMATOGRAMS = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Precursors having chromatograms");
-    private static final Cache<String, Set<Long>> PRECURSOR_IDS_WITH_SPECTRA = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Precursors having library spectra");
+    private static final Cache<String, SortedIds> PRECURSOR_IDS_WITH_CHROMATOGRAMS = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Precursors having chromatograms");
+    private static final Cache<String, SortedIds> PRECURSOR_IDS_WITH_SPECTRA = CacheManager.getCache(String.class, CACHE_SIZE, CacheManager.DAY, "Precursors having library spectra");
 
     private PrecursorManager() {}
 
@@ -575,7 +576,7 @@ public class PrecursorManager
         }
         else
         {
-            Set<Long> precursorIds = PRECURSOR_IDS_WITH_CHROMATOGRAMS.get(String.valueOf(runId), null, (runId1, argument) -> {
+            SortedIds precursorIds = PRECURSOR_IDS_WITH_CHROMATOGRAMS.get(String.valueOf(runId), null, (runId1, _) -> {
                 SQLFragment sql = new SQLFragment("SELECT DISTINCT pci.PrecursorId FROM ");
                 sql.append(TargetedMSManager.getTableInfoPrecursorChromInfo(), "pci");
                 sql.append(" , ");
@@ -593,7 +594,7 @@ public class PrecursorManager
                 sql.append(" AND ");
                 sql.append("pg.RunId = ?");
                 sql.add(Long.valueOf(runId1));
-                return Collections.unmodifiableSet(new HashSet<>(new SqlSelector(TargetedMSManager.getSchema(), sql).getCollection(Long.class)));
+                return SortedIds.select(sql);
             });
 
             return precursorIds.contains(precursorId);
@@ -638,61 +639,26 @@ public class PrecursorManager
         }
         else
         {
-            Set<Long> precursorIds = PRECURSOR_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, argument) -> {
-                SQLFragment sql = new SQLFragment("SELECT DISTINCT bib.PrecursorId FROM ");
-                sql.append(TargetedMSManager.getTableInfoBibliospec(), "bib");
-                sql.append(" , ");
+            SortedIds precursorIds = PRECURSOR_IDS_WITH_SPECTRA.get(String.valueOf(runId), null, (runId1, _) -> {
+                SQLFragment sql = SQLFragment.unsafe("SELECT DISTINCT lib.PrecursorId FROM ");
                 sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" WHERE ");
-                sql.append("bib.SpectrumLibraryId = specLib.Id");
-                sql.append(" AND ");
-                sql.append("specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT hun.PrecursorId FROM ");
-                sql.append(TargetedMSManager.getTableInfoHunterLib(), "hun");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" WHERE ");
-                sql.append("hun.SpectrumLibraryId = specLib.Id");
-                sql.append(" AND ");
-                sql.append("specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT nis.PrecursorId FROM ");
-                sql.append(TargetedMSManager.getTableInfoNistLib(), "nis");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" WHERE ");
-                sql.append("nis.SpectrumLibraryId = specLib.Id");
-                sql.append(" AND ");
-                sql.append("specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT sp.PrecursorId FROM ");
-                sql.append(TargetedMSManager.getTableInfoSpectrastLib(), "sp");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" WHERE ");
-                sql.append("sp.SpectrumLibraryId = specLib.Id");
-                sql.append(" AND ");
-                sql.append("specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-                sql.append(" UNION ");
-                sql.append("SELECT DISTINCT ch.PrecursorId FROM ");
-                sql.append(TargetedMSManager.getTableInfoChromatogramLib(), "ch");
-                sql.append(" , ");
-                sql.append(TargetedMSManager.getTableInfoSpectrumLibrary(), "specLib");
-                sql.append(" WHERE ");
-                sql.append("ch.SpectrumLibraryId = specLib.Id");
-                sql.append(" AND ");
-                sql.append("specLib.RunId = ?");
-                sql.add(Long.valueOf(runId1));
-                return Set.copyOf(new SqlSelector(TargetedMSManager.getSchema(), sql).getCollection(Long.class));
+                sql.unsafeAppend(" INNER JOIN (").append(getLibraryPrecursorsSql()).unsafeAppend(") lib ON lib.SpectrumLibraryId = specLib.Id");
+                sql.unsafeAppend(" WHERE specLib.RunId = ").appendValue(Long.valueOf(runId1));
+                return SortedIds.select(sql);
             });
 
             return precursorIds.contains(precursorId);
         }
+    }
+
+    static SQLFragment getLibraryPrecursorsSql()
+    {
+        return SQLFragment.join(
+                Stream.of(TargetedMSManager.getTableInfoBibliospec(), TargetedMSManager.getTableInfoHunterLib(),
+                        TargetedMSManager.getTableInfoNistLib(), TargetedMSManager.getTableInfoSpectrastLib(), TargetedMSManager.getTableInfoChromatogramLib())
+                    .map(libTable -> SQLFragment.unsafe("SELECT SpectrumLibraryId, PrecursorId FROM ").append(libTable, "lib"))
+                    .toList(),
+                SQLFragment.unsafe(" UNION ALL "));
     }
 
     public static void removeRunCachedResults(List<Long> deletedRunIds)
