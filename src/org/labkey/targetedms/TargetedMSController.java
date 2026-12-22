@@ -178,6 +178,7 @@ import org.labkey.api.view.NotFoundException;
 import org.labkey.api.view.PopupMenu;
 import org.labkey.api.view.Portal;
 import org.labkey.api.view.RedirectException;
+import org.labkey.api.view.RequestBasicAuthException;
 import org.labkey.api.view.UnauthorizedException;
 import org.labkey.api.view.VBox;
 import org.labkey.api.view.ViewBackgroundInfo;
@@ -4598,7 +4599,7 @@ public class TargetedMSController extends SpringActionController
         {
             return getViewContext().getUser().isGuest()
                     // Require a login to protect public folders against aggressive bots hitting this page on very large documents
-                    ? TargetedMSController.getLoginView(getViewContext(), getContainer())
+                    ? TargetedMSController.getGuestLoginView(getViewContext(), getContainer())
                     : super.getView(form, errors);
         }
 
@@ -4657,6 +4658,18 @@ public class TargetedMSController extends SpringActionController
     }
 
     /**
+     * The login view for a blocked guest. An Excel web query cannot display the login view, so it gets a Basic
+     * auth challenge instead, which lets Excel prompt for credentials.
+     */
+    @NotNull
+    private static HtmlView getGuestLoginView(ViewContext context, Container container)
+    {
+        if (QueryView.EXCEL_WEB_QUERY_EXPORT_TYPE.equals(context.getRequest().getParameter("exportType")))
+            throw new RequestBasicAuthException();
+        return getLoginView(context, container);
+    }
+
+    /**
      * True when a guest should be sent to login for this action: master switch on AND this action checked.
      */
     private static boolean isGuestGated(Class<? extends BaseViewAction<?>> actionClass, ViewContext context)
@@ -4668,12 +4681,13 @@ public class TargetedMSController extends SpringActionController
     /**
      * Returns a login view when a guest should be sent to the login page for this action (the site-admin
      * master switch is on AND this action's checkbox is checked), otherwise null so the action runs as
-     * normal. See {@link GuestAccessSettingsAction}.
+     * normal. An Excel web query gets a Basic auth challenge instead of the view.
+     * See {@link GuestAccessSettingsAction}.
      */
     @Nullable
     private static HtmlView getGuestLoginGate(Class<? extends BaseViewAction<?>> actionClass, ViewContext context, Container container)
     {
-        return isGuestGated(actionClass, context) ? getLoginView(context, container) : null;
+        return isGuestGated(actionClass, context) ? getGuestLoginView(context, container) : null;
     }
 
     /**

@@ -15,6 +15,7 @@
  */
 package org.labkey.test.tests.targetedms;
 
+import org.apache.hc.core5.http.HttpStatus;
 import org.jetbrains.annotations.Nullable;
 import org.junit.After;
 import org.junit.BeforeClass;
@@ -28,6 +29,7 @@ import org.labkey.test.Locator;
 import org.labkey.test.WebTestHelper;
 import org.labkey.test.util.ApiPermissionsHelper;
 import org.labkey.test.util.LogMethod;
+import org.labkey.test.util.PasswordUtil;
 import org.labkey.test.util.SimpleHttpResponse;
 import org.openqa.selenium.WebElement;
 
@@ -35,6 +37,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.labkey.test.util.PermissionsHelper.READER_ROLE;
@@ -56,8 +59,11 @@ import static org.labkey.test.util.PermissionsHelper.READER_ROLE;
  * The list pages' TSV export URLs are requested directly as a guest (WebTestHelper.getHttpResponse), not in
  * the browser, because the browser downloads a TSV export as a file instead of displaying it.
  *
+ * A blocked guest's Excel web query (exportType=excelWebQuery) receives a 401 with a Basic auth challenge, so
+ * Excel can prompt for credentials.
+ *
  * This does not change the pages that always require a login for guests (the precursor "all chromatograms"
- * page, and the transition list page and its TSV export), which stay blocked no matter what the switch is
+ * page, and the transition list page and its exports), which stay blocked no matter what the switch is
  * set to.
  */
 @Category({})
@@ -84,6 +90,8 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     // PeptideTransitionsView.DATAREGION_NAME, the peptide transition grid on the transition list page.
     private static final String TRANSITIONS_DATA_REGION = "transitions_view";
     private static final String PRECURSOR_CHROMATOGRAM_CHART = "precursorChromatogramChart";
+    // QueryView.EXCEL_WEB_QUERY_EXPORT_TYPE
+    private static final String EXCEL_WEB_QUERY = "excelWebQuery";
 
     private static final Locator MASTER_SWITCH = Locator.id("tms-require-login-master");
 
@@ -98,6 +106,8 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static String peptideListExportUrl;    // its TSV export URL
     private static String transitionListUrl;       // showTransitionList HTML page, always blocked for guests
     private static String transitionListExportUrl; // its TSV export URL, also always blocked
+    private static String transitionListWebQueryUrl; // its Excel web query URL, also always blocked
+    private static String peptideListWebQueryUrl;  // the peptide list's Excel web query URL
     private static String instrumentUrl;           // showInstrument page for the document's instrument
 
     // The site-wide Guest Access state as it was before this test, so the @After restore can put it back
@@ -147,6 +157,9 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         transitionListUrl = precursorListUrl.replace(SHOW_PRECURSOR_LIST, SHOW_TRANSITION_LIST);
         transitionListExportUrl = transitionListUrl + (transitionListUrl.contains("?") ? "&" : "?")
                 + "exportType=exportRowsTsv&exportRegion=" + TRANSITIONS_DATA_REGION;
+        transitionListWebQueryUrl = transitionListUrl + (transitionListUrl.contains("?") ? "&" : "?")
+                + "exportType=" + EXCEL_WEB_QUERY + "&exportRegion=" + TRANSITIONS_DATA_REGION;
+        peptideListWebQueryUrl = peptideListUrl + (peptideListUrl.contains("?") ? "&" : "?") + "exportType=" + EXCEL_WEB_QUERY;
 
         clickAndWait(Locator.linkWithText(TARGET_PROTEIN));
         proteinUrl = getCurrentRelativeURL();
@@ -233,6 +246,8 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertGuestPageBlocked(requiresLoginUrl);
         assertGuestPageBlocked(transitionListUrl);
         assertGuestExportBlocked(transitionListExportUrl);
+        assertGuestWebQueryChallenged(transitionListWebQueryUrl);
+        assertWebQueryAllowed(transitionListWebQueryUrl, PasswordUtil.getUsername(), PasswordUtil.getPassword());
 
         // 2. Master ON, gate the two pages and the chart endpoint: guests are sent to login on all three, and a
         //    signed-in user still sees the page.
@@ -275,15 +290,18 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertGuestPageBlocked(precursorListUrl);
         assertGuestExportBlocked(precursorListExportUrl);
 
-        // 6. Restrict only showPeptideList. A guest must be shown the login view for both the page and its
-        //    TSV export URL, and the precursor list, which step 5 restricted, must be available again.
+        // 6. Restrict only showPeptideList. A guest must be blocked from the page, its TSV export and its Excel
+        //    web query, and the precursor list, which step 5 restricted, must be available again.
         assertGuestAllowedPage(peptideListUrl, TARGET_PEPTIDE);
         assertGuestExportAllowed(peptideListExportUrl);
+        assertWebQueryAllowed(peptideListWebQueryUrl, null, null);
         signIn();
         saveGuestAccessSettings(true, SHOW_PEPTIDE_LIST);
         signOut();
         assertGuestPageBlocked(peptideListUrl);
         assertGuestExportBlocked(peptideListExportUrl);
+        assertGuestWebQueryChallenged(peptideListWebQueryUrl);
+        assertWebQueryAllowed(peptideListWebQueryUrl, PasswordUtil.getUsername(), PasswordUtil.getPassword());
         assertGuestAllowedPage(precursorListUrl, TARGET_PROTEIN);
         assertGuestExportBlocked(transitionListExportUrl); // always-on export stays blocked regardless of the switch
 
@@ -341,16 +359,23 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertTrue("Expected the guest login view at " + url, getBodyText().contains(LOGIN_MESSAGE));
     }
 
+    /** The first value of a response header, or null if there is none. */
+    @Nullable
+    private static String getHeader(SimpleHttpResponse response, String name)
+    {
+        for (Map.Entry<String, List<String>> header : response.getResponseHeaderFields().entrySet())
+        {
+            if (name.equalsIgnoreCase(header.getKey()) && !header.getValue().isEmpty())
+                return header.getValue().getFirst();
+        }
+        return null;
+    }
+
     /** The Content-Type header of a response, or null if there is none. */
     @Nullable
     private static String getContentType(SimpleHttpResponse response)
     {
-        for (Map.Entry<String, List<String>> header : response.getResponseHeaderFields().entrySet())
-        {
-            if ("Content-Type".equalsIgnoreCase(header.getKey()) && !header.getValue().isEmpty())
-                return header.getValue().getFirst();
-        }
-        return null;
+        return getHeader(response, "Content-Type");
     }
 
     /** An export a guest can download: a TSV that contains the peptide. */
@@ -371,6 +396,32 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         // In the HTML source "Login" is a link, so only the text after it appears as one string.
         assertTrue("Expected the guest login view at " + url, body.contains(LOGIN_MESSAGE_AFTER_LINK));
         assertFalse("Guest was unexpectedly served export data at " + url, body.contains(TARGET_PEPTIDE));
+    }
+
+    /** An Excel web query blocked for a guest: a 401 with a Basic auth challenge. */
+    private void assertGuestWebQueryChallenged(String url)
+    {
+        SimpleHttpResponse response = WebTestHelper.getHttpResponse(url, null, null);
+        assertEquals("Expected a 401 response to a guest Excel web query at " + url,
+                HttpStatus.SC_UNAUTHORIZED, response.getResponseCode());
+        String challenge = getHeader(response, "WWW-Authenticate");
+        assertTrue("Expected a Basic auth challenge at " + url + " but got " + challenge,
+                challenge != null && challenge.startsWith("Basic"));
+        assertFalse("Guest was unexpectedly served Excel web query data at " + url,
+                response.getResponseBody().contains(TARGET_PEPTIDE));
+    }
+
+    /**
+     * An Excel web query that returns rows, as a guest (null username) or with credentials. Sends no session
+     * cookies, as Excel does, so the JVM does not cache the credentials and reuse them for later guest requests.
+     */
+    private void assertWebQueryAllowed(String url, @Nullable String username, @Nullable String password)
+    {
+        SimpleHttpResponse response = WebTestHelper.getHttpResponse(url, "GET", username, password, null);
+        assertEquals("Expected a 200 response to the Excel web query at " + url,
+                HttpStatus.SC_OK, response.getResponseCode());
+        assertTrue("Expected Excel web query data containing " + TARGET_PEPTIDE + " at " + url,
+                response.getResponseBody().contains(TARGET_PEPTIDE));
     }
 
     /** A chart-image endpoint a guest can reach: an actual chart image is served, not a login redirect. */
