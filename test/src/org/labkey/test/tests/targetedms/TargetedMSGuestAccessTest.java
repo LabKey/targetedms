@@ -20,6 +20,7 @@ import org.junit.After;
 import org.junit.BeforeClass;
 import org.junit.Test;
 import org.junit.experimental.categories.Category;
+import org.labkey.remoteapi.query.Filter;
 import org.labkey.remoteapi.query.SelectRowsCommand;
 import org.labkey.remoteapi.query.SelectRowsResponse;
 import org.labkey.test.BaseWebDriverTest;
@@ -46,8 +47,8 @@ import static org.labkey.test.util.PermissionsHelper.READER_ROLE;
  * it again.
  *
  * Two kinds of action are covered, and they signal a blocked guest differently:
- * - Detail pages (showProtein, showPeptide) and list pages (showPrecursorList, showPeptideList) show an
- *   inline login view at the same URL, whose text is "Login to view this data".
+ * - Detail pages (showProtein, showPeptide, showInstrument) and list pages (showPrecursorList, showPeptideList)
+ *   show an inline login view at the same URL, whose text is "Login to view this data".
  * - Chart-image endpoints (precursorChromatogramChart) cannot return that HTML, so they redirect a
  *   blocked guest to the standard login page. A blocked guest lands on login.view (the gate runs before
  *   the id is looked up), while an allowed guest renders the real chart at the same URL.
@@ -68,6 +69,7 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static final String TARGET_PEPTIDE = "LTSLNVVAGSDLR";
     private static final String LOGIN_MESSAGE = "Login to view this data";
     private static final String LOGIN_MESSAGE_AFTER_LINK = "to view this data";
+    private static final String INSTRUMENT_INFO_TITLE = "Instrument Info";
 
     // Action keys as stored/posted by the settings page (must match the GuestAccessManager enum names).
     private static final String SHOW_PROTEIN = "showProtein";
@@ -75,6 +77,7 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static final String SHOW_PRECURSOR_LIST = "showPrecursorList";
     private static final String SHOW_PEPTIDE_LIST = "showPeptideList";
     private static final String SHOW_TRANSITION_LIST = "showTransitionList";
+    private static final String SHOW_INSTRUMENT = "showInstrument";
 
     // PeptidePrecursorsView.DATAREGION_NAME, the peptide precursor grid on the precursor list page.
     private static final String PRECURSORS_DATA_REGION = "precursors_view";
@@ -95,6 +98,7 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
     private static String peptideListExportUrl;    // its TSV export URL
     private static String transitionListUrl;       // showTransitionList HTML page, always blocked for guests
     private static String transitionListExportUrl; // its TSV export URL, also always blocked
+    private static String instrumentUrl;           // showInstrument page for the document's instrument
 
     // The site-wide Guest Access state as it was before this test, so the @After restore can put it back
     // exactly (these are root-container properties shared across the whole server, not scoped to this test's
@@ -124,6 +128,8 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
 
         setupFolder(FolderType.Experiment);
         importData(SKY_FILE);
+        // MRMer.zip has no instrument information, so the showInstrument page uses this document's instrument.
+        importData(SProCoP_FILE, 2);
 
         // Capture the URLs we will later request as a guest.
         goToDashboard();
@@ -159,6 +165,16 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         Number chromInfoId = (Number) chromInfoRows.getRows().getFirst().get("Id");
         chartUrl = WebTestHelper.buildURL("targetedms", getCurrentContainerPath(), PRECURSOR_CHROMATOGRAM_CHART,
                 Map.of("id", String.valueOf(chromInfoId.longValue())));
+
+        SelectRowsCommand instrumentQuery = new SelectRowsCommand("targetedms", "SampleFile");
+        instrumentQuery.setColumns(List.of("InstrumentNickname"));
+        instrumentQuery.addFilter(new Filter("InstrumentNickname", null, Filter.Operator.NONBLANK));
+        instrumentQuery.setMaxRows(1);
+        SelectRowsResponse instrumentRows = instrumentQuery.execute(createDefaultConnection(), getCurrentContainerPath());
+        assertFalse("Expected a SampleFile row with an instrument name", instrumentRows.getRows().isEmpty());
+        String instrumentName = (String) instrumentRows.getRows().getFirst().get("InstrumentNickname");
+        instrumentUrl = WebTestHelper.buildURL("targetedms", getCurrentContainerPath(), SHOW_INSTRUMENT,
+                Map.of("name", instrumentName));
 
         // Peptide -> precursor "all chromatograms" page, which always requires a login for guests.
         clickAndWait(Locator.linkWithImage("TransitionGroupLib.png"));
@@ -270,6 +286,18 @@ public class TargetedMSGuestAccessTest extends TargetedMSTest
         assertGuestExportBlocked(peptideListExportUrl);
         assertGuestAllowedPage(precursorListUrl, TARGET_PROTEIN);
         assertGuestExportBlocked(transitionListExportUrl); // always-on export stays blocked regardless of the switch
+
+        // 7. Restrict only showInstrument. A guest must be shown the login view, and the peptide list, which
+        //    step 6 restricted, must be available again.
+        assertGuestAllowedPage(instrumentUrl, INSTRUMENT_INFO_TITLE);
+        signIn();
+        saveGuestAccessSettings(true, SHOW_INSTRUMENT);
+        beginAt(instrumentUrl);
+        assertFalse("Signed-in user was shown the guest login view at " + instrumentUrl, getBodyText().contains(LOGIN_MESSAGE));
+        assertTextPresent(INSTRUMENT_INFO_TITLE);
+        signOut();
+        assertGuestPageBlocked(instrumentUrl);
+        assertGuestAllowedPage(peptideListUrl, TARGET_PEPTIDE);
     }
 
     /**

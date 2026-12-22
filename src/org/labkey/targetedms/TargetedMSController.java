@@ -5106,6 +5106,10 @@ public class TargetedMSController extends SpringActionController
         @Override
         public ModelAndView getView(InstrumentForm form, BindException errors) throws Exception
         {
+            HtmlView loginGate = getGuestLoginGate(getClass(), getViewContext(), getContainer());
+            if (loginGate != null)
+                return loginGate;
+
             if (form.getName() == null)
             {
                 throw new NotFoundException("No instrument specified");
