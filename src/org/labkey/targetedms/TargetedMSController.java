@@ -332,6 +332,7 @@ import static org.labkey.api.util.DOM.Attribute.src;
 import static org.labkey.api.util.DOM.Attribute.style;
 import static org.labkey.api.util.DOM.Attribute.width;
 import static org.labkey.api.util.DOM.DIV;
+import static org.labkey.api.util.DOM.LK.errorClass;
 import static org.labkey.api.util.DOM.SPAN;
 import static org.labkey.api.util.DOM.TD;
 import static org.labkey.api.util.DOM.TR;
@@ -3463,8 +3464,8 @@ public class TargetedMSController extends SpringActionController
             HtmlView view = new HtmlView(DIV("Annotated spectra cannot be displayed from the following unsupported "
                             + (unsupportedLibraries.size() == 1 ? "library" : "libraries") + ": ",
                     (unsupportedLibraries.size() == 1 ?
-                            SPAN(cl("labkey-error"), unsupportedLibraries.getFirst())
-                            : DIV(cl("labkey-error"), UL(unsupportedLibraries.stream().map(DOM::LI)))
+                            SPAN(errorClass(), unsupportedLibraries.getFirst())
+                            : DIV(errorClass(), UL(unsupportedLibraries.stream().map(DOM::LI)))
                     )
             ));
             view.setTitle("Unsupported Spectrum " + (unsupportedLibraries.size() == 1 ? "Library" : "Libraries"));
