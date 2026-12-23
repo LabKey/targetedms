@@ -38,7 +38,7 @@ public class FontAwesomeLinkColumn extends DataColumn
     @Override
     public @NotNull HtmlString getFormattedHtml(RenderContext ctx)
     {
-        return HtmlString.unsafe("<i class=\"fa " + _icon + "\" title=\"" + PageFlowUtil.filter(_tooltip) + "\"></i>");
+        return HtmlString.unsafe("<i class=\"fa " + PageFlowUtil.filter(_icon) + "\" title=\"" + PageFlowUtil.filter(_tooltip) + "\"></i>");
     }
 
     @Override
