@@ -73,28 +73,19 @@ public class InstrumentUtilizationWebPart extends BodyWebPart<InstrumentUtilizat
 
     public InstrumentUtilizationWebPart showByDay()
     {
-        if (!isByDayVisible())
-            elementCache().byDayTab.click();
-        WebDriverWrapper.waitFor(this::isByDayVisible, "By Day tab did not become visible", 5000);
-        waitForGrid(BY_DAY_REGION);
+        getByDayTable();
         return this;
     }
 
     public InstrumentUtilizationWebPart showByMonth()
     {
-        if (!isByMonthVisible())
-            elementCache().byMonthTab.click();
-        WebDriverWrapper.waitFor(this::isByMonthVisible, "By Month tab did not become visible", 5000);
-        waitForGrid(BY_MONTH_REGION);
+        getByMonthTable();
         return this;
     }
 
     public InstrumentUtilizationWebPart showSamples()
     {
-        if (!isSamplesVisible())
-            elementCache().samplesTab.click();
-        WebDriverWrapper.waitFor(this::isSamplesVisible, "Samples tab did not become visible", 5000);
-        waitForGrid(SAMPLE_FILE_REGION);
+        getSamplesTable();
         return this;
     }
 
@@ -103,30 +94,28 @@ public class InstrumentUtilizationWebPart extends BodyWebPart<InstrumentUtilizat
         return DataRegionTable.DataRegion(getDriver()).withName(regionName).findOptional().isPresent();
     }
 
-    private DataRegionTable waitForGrid(String regionName)
+    /** Selects the tab if needed (a hidden data region reports no cell text) and waits for its grid to load. */
+    private DataRegionTable showGrid(WebElement tab, WebElement pane, String regionName)
     {
+        if (!pane.isDisplayed())
+            tab.click();
+        WebDriverWrapper.waitFor(pane::isDisplayed, regionName + " tab did not become visible", 5000);
         return DataRegionTable.DataRegion(getDriver()).withName(regionName).waitFor();
     }
 
-    /** Selects the By Day tab (a hidden data region reports no cell text) and returns its grid. */
     public DataRegionTable getByDayTable()
     {
-        showByDay();
-        return waitForGrid(BY_DAY_REGION);
+        return showGrid(elementCache().byDayTab, elementCache().byDayPane, BY_DAY_REGION);
     }
 
-    /** Selects the By Month tab (a hidden data region reports no cell text) and returns its grid. */
     public DataRegionTable getByMonthTable()
     {
-        showByMonth();
-        return waitForGrid(BY_MONTH_REGION);
+        return showGrid(elementCache().byMonthTab, elementCache().byMonthPane, BY_MONTH_REGION);
     }
 
-    /** Selects the Samples tab (a hidden data region reports no cell text) and returns the sample-file grid. */
     public DataRegionTable getSamplesTable()
     {
-        showSamples();
-        return waitForGrid(SAMPLE_FILE_REGION);
+        return showGrid(elementCache().samplesTab, elementCache().samplesPane, SAMPLE_FILE_REGION);
     }
 
     /**
