@@ -15,10 +15,7 @@
      * limitations under the License.
      */
 %>
-<%@ page import="org.labkey.api.view.HttpView" %>
-<%@ page import="org.labkey.api.view.JspView" %>
 <%@ page import="org.labkey.api.view.template.ClientDependencies" %>
-<%@ page import="org.labkey.targetedms.TargetedMSController.InstrumentUtilizationBean" %>
 <%@ page extends="org.labkey.api.jsp.JspBase" %>
 <%!
     @Override
@@ -28,24 +25,33 @@
         dependencies.add("targetedms/yearCalendar");
     }
 %>
-<%
-    JspView<InstrumentUtilizationBean> me = HttpView.currentView();
-    InstrumentUtilizationBean bean = me.getModelBean();
-%>
-
 <style nonce="<%=getScriptNonce()%>">
     /*
      * The LabKey page content column (.content-left) is a flexbox item. By default flex items have
      * min-width:auto, so they refuse to shrink below their widest child - a wide data region (e.g. the
      * Samples grid) therefore stretches the whole column and forces a page-level horizontal scrollbar.
-     * Allowing the column to shrink to the viewport lets the per-grid overflow-x containers actually
-     * scroll their own (wide) content instead of widening the page.
+     * Allowing the column to shrink to the viewport lets each grid scroll its own (wide) content instead of
+     * widening the page.
      */
     .content-left {
         min-width: 0;
     }
-    /* Each data region scrolls horizontally within its own panel rather than widening the page */
-    .content-left form[id^="lk-region-"] {
+    /*
+     * Scroll only the data table, not the whole region: a scrolling element clips on every side, which would cut off
+     * the button bar's menus and tooltips. The region's layout table has to be a block to be narrower than its content.
+     */
+    .content-left form[id^="lk-region-"] > table {
+        display: block;
+        width: fit-content;
+        max-width: 100%;
+    }
+    .content-left form[id^="lk-region-"] > table > tbody,
+    .content-left form[id^="lk-region-"] > table > tbody > tr,
+    .content-left form[id^="lk-region-"] > table > tbody > tr > td {
+        display: block;
+    }
+    .content-left form[id^="lk-region-"] .lk-region-section.center {
+        max-width: 100%;
         overflow-x: auto;
     }
     /* Days with acquired samples drill into the Samples tab, so signal that they're clickable */
@@ -60,6 +66,8 @@
     <li><a href="#utilizationTabDay" data-utilization-tab="day">Summary by Day</a></li>
     <li><a href="#utilizationTabSamples" data-utilization-tab="samples">All Replicates</a></li>
 </ul>
+
+<div class="sr-only" id="utilizationGridStatus" role="status"></div>
 
 <div class="tab-content" style="padding-top: 15px;">
     <div class="tab-pane active" id="utilizationTabCalendar">
@@ -95,29 +103,72 @@
     </div>
 
     <div class="tab-pane" id="utilizationTabMonth">
-        <div id="utilizationByMonthGrid" style="max-width: 100%; overflow-x: auto;">
-            <% me.include(bean.getByMonthView(), out); %>
-        </div>
+        <div id="utilizationByMonthGrid"></div>
     </div>
 
     <div class="tab-pane" id="utilizationTabDay">
-        <div id="utilizationByDayGrid" style="max-width: 100%; overflow-x: auto;">
-            <% me.include(bean.getByDayView(), out); %>
-        </div>
+        <div id="utilizationByDayGrid"></div>
     </div>
 
     <div class="tab-pane" id="utilizationTabSamples">
-        <div id="utilizationSamplesGrid" style="max-width: 100%; overflow-x: auto;">
-            <% me.include(bean.getSampleFileView(), out); %>
-        </div>
+        <div id="utilizationSamplesGrid"></div>
     </div>
 </div>
 
 <script type="text/javascript" nonce="<%=getScriptNonce()%>">
 (function() {
-    // Simple client-side tab switching. Panes are pre-rendered; we toggle Bootstrap's `active` class
-    // (which drives .tab-pane visibility) so the calendar (default/active tab) initializes while
-    // visible and the grids simply reveal on demand.
+    const instrumentName = LABKEY.ActionURL.getParameter('name');
+
+    // Each tab queries across all folders, which is slow on large servers, so load it the first time it's shown.
+    // Loading after its pane becomes visible also lets the calendar size itself.
+    const loaders = {
+        calendar: loadCalendar,
+        month: function() {
+            loadGrid('utilizationByMonthGrid', 'UtilizationByMonth', 'InstrumentUtilizationByMonth', '-MonthStart', 'MonthStart,RunCount,ReplicateCount');
+        },
+        day: function() {
+            loadGrid('utilizationByDayGrid', 'UtilizationByDay', 'InstrumentUtilizationByDay', '-AcquisitionDate', 'AcquisitionDate,RunCount,ReplicateCount');
+        },
+        samples: function() {
+            loadGrid('utilizationSamplesGrid', 'SampleFile', 'SampleFile', '-AcquiredTime');
+        }
+    };
+
+    function loadGrid(renderTo, dataRegionName, queryName, sort, columns) {
+        const container = document.getElementById(renderTo);
+        const tabName = document.querySelector('#utilizationTabs li.active a').textContent;
+
+        function setStatus(busy, message) {
+            container.setAttribute('aria-busy', busy);
+            document.getElementById('utilizationGridStatus').textContent = tabName + ' ' + message;
+        }
+
+        setStatus(true, 'loading');
+        new LABKEY.QueryWebPart({
+            renderTo: renderTo,
+            dataRegionName: dataRegionName,
+            schemaName: 'targetedms',
+            queryName: queryName,
+            columns: columns,
+            sort: sort,
+            filters: [ LABKEY.Filter.create('InstrumentNickname', instrumentName) ],
+            containerFilter: LABKEY.Query.containerFilter.allFolders,
+            frame: 'none',
+            timeout: 5 * 60 * 1000, // The default is 30 seconds
+            success: function() {
+                setStatus(false, 'loaded');
+            },
+            failure: function(errorInfo) {
+                // A failure callback replaces the default error rendering
+                const error = document.createElement('div');
+                error.className = 'labkey-error';
+                error.textContent = errorInfo && errorInfo.exception ? errorInfo.exception : 'Failed loading data.';
+                container.replaceChildren(error);
+                setStatus(false, 'failed to load');
+            }
+        });
+    }
+
     const tabLinks = document.querySelectorAll('#utilizationTabs a[data-utilization-tab]');
     const panes = {
         calendar: document.getElementById('utilizationTabCalendar'),
@@ -136,40 +187,43 @@
                 panes[key].classList.toggle('active', key === which);
             }
         }
+
+        const loader = loaders[which];
+        if (loader) {
+            delete loaders[which];
+            loader();
+        }
     }
 
     for (const link of tabLinks) {
         link.addEventListener('click', function(e) {
             e.preventDefault();
-            activate(link.getAttribute('data-utilization-tab'));
+            const which = link.getAttribute('data-utilization-tab');
+            activate(which);
+            rememberTab(which);
         });
     }
 
-    // Shared with the calendar script: activate the Samples tab. The summary-grid count cells and the
-    // calendar days are ordinary links to this page with utilizationTab=samples plus an AcquiredTime
-    // filter, so following one reloads the page filtered; this reveals the Samples tab once we're back.
-    window.showInstrumentSamplesTab = function() {
-        activate('samples');
-    };
-})();
-</script>
+    function withTabParameter(url, which) {
+        const [path, query = ''] = url.split('#')[0].split(/\?(.*)/s);
+        const params = query.split('&').filter(param => param && !param.startsWith('utilizationTab='));
+        return path + '?' + params.concat('utilizationTab=' + which).join('&');
+    }
 
-<script type="text/javascript" nonce="<%=getScriptNonce()%>">
-(function() {
+    /** Keeps the tab selected when the page is reloaded, including by sorting, filtering, or paging another grid */
+    function rememberTab(which) {
+        window.history.replaceState(window.history.state, '', withTabParameter(window.location.href, which));
+        // Grids that aren't loaded by AJAX navigate to a URL based on the one they were rendered with, not the current one
+        for (const region of Object.values(LABKEY.DataRegions)) {
+            if (!region.async && region.requestURL) {
+                region.requestURL = withTabParameter(region.requestURL, which);
+            }
+        }
+    }
+
     let calendar = null;
     let maxFileCount = 0;
     let newestDataDate = new Date();
-
-    const instrumentName = LABKEY.ActionURL.getParameter('name');
-
-    // Following a drill-in link (a summary-grid count cell or a calendar day) reloads this page with
-    // utilizationTab=samples and an AcquiredTime filter. Let the calendar render first (it needs to be
-    // visible to size itself), then reveal the pre-filtered Samples tab the link was targeting.
-    function honorRequestedTab() {
-        if (LABKEY.ActionURL.getParameter('utilizationTab') === 'samples' && window.showInstrumentSamplesTab) {
-            window.showInstrumentSamplesTab();
-        }
-    }
 
     let dateOnly = function (d) {
         let dateTime = new Date(d);
@@ -270,88 +324,107 @@
         }
     }
 
-    if (!instrumentName) {
-        $('#instrumentUtilizationCalendar').text('No instrument specified.');
-        return;
+    function loadCalendar() {
+        loadData(function (data) {
+            if (!data.length) {
+                $('#instrumentUtilizationCalendar').text('No replicates acquired by this instrument.');
+                return;
+            }
+
+            newestDataDate = new Date(data[data.length - 1].startDate);
+            let monthsToShow = 4;
+
+            let startDate = new Date(newestDataDate);
+            startDate.setMonth(startDate.getMonth() - monthsToShow + 1);
+
+            $('#utilizationMonthNumberSelect').val(monthsToShow);
+            updateMonths();
+            $('#utilizationMonthNumberSelect').on('change', updateMonths);
+
+            $('#heatmapFileLegendMax').text(maxFileCount + ' replicate' + (maxFileCount === 1 ? '' : 's'));
+
+            calendar = new Calendar('#instrumentUtilizationCalendar', {
+                startDate: startDate,
+                style: 'custom',
+                numberMonthsDisplayed: monthsToShow,
+                enableRangeSelection: false,
+                mouseOnDay: function (e) {
+                    let event = e.events.length > 0 ? e.events[0] : null;
+
+                    let content = '<div class="event-tooltip-content">';
+                    if (!event || event.fileCount === 0) {
+                        content += '<div>No replicates</div>';
+                    }
+                    else {
+                        content += '<div>' + event.fileCount + ' replicate' + (event.fileCount === 1 ? '' : 's') + ' acquired</div>';
+                        content += '<div>' + event.runCount + ' Skyline document' + (event.runCount === 1 ? '' : 's') + '</div>';
+                    }
+                    content += '</div>';
+
+                    $(e.element).popover({
+                        trigger: 'manual',
+                        container: 'body',
+                        html: true,
+                        content: content
+                    });
+                    $(e.element).popover('show');
+                },
+                mouseOutDay: function (e) {
+                    $(e.element).popover('hide');
+                },
+                clickDay: function (e) {
+                    // Drill into the samples acquired on the clicked day, matching the summary-grid links:
+                    // navigate to this page on the Samples tab with a single-day AcquiredTime filter applied.
+                    let event = e.events && e.events.length > 0 ? e.events[0] : null;
+                    if (!event || !event.fileCount) {
+                        return;
+                    }
+                    window.location = LABKEY.ActionURL.buildURL('targetedms', 'showInstrument', null, {
+                        name: instrumentName,
+                        utilizationTab: 'samples',
+                        'SampleFile.AcquiredTime~dateeq': formatDate(dateOnly(e.date))
+                    });
+                },
+                dataSource: data
+            });
+
+            calendar.setCustomDayRenderer(function (element, date) {
+                let events = calendar.getEvents(date);
+                if (events && events.length) {
+                    let e = events[0];
+                    if (e.fileCount > 0) {
+                        let divisor = Math.max(maxFileCount, 1);
+                        element.classList.add('heatmap-shaded');
+                        element.classList.add('heatmap-shade' + (Math.round((e.fileCount / divisor) * 13.0)));
+                    }
+                }
+            });
+        });
     }
 
-    loadData(function (data) {
-        if (!data.length) {
-            $('#instrumentUtilizationCalendar').text('No replicates acquired by this instrument.');
-            honorRequestedTab();
-            return;
-        }
+    function getInitialTab() {
+        // Set by rememberTab(), and by summary-grid count cells and calendar days, which link to the samples tab
+        const requested = LABKEY.ActionURL.getParameter('utilizationTab');
+        return Object.hasOwn(panes, requested) ? requested : 'calendar';
+    }
 
-        newestDataDate = new Date(data[data.length - 1].startDate);
-        let monthsToShow = 4;
-
-        let startDate = new Date(newestDataDate);
-        startDate.setMonth(startDate.getMonth() - monthsToShow + 1);
-
-        $('#utilizationMonthNumberSelect').val(monthsToShow);
-        updateMonths();
-        $('#utilizationMonthNumberSelect').on('change', updateMonths);
-
-        $('#heatmapFileLegendMax').text(maxFileCount + ' replicate' + (maxFileCount === 1 ? '' : 's'));
-
-        calendar = new Calendar('#instrumentUtilizationCalendar', {
-            startDate: startDate,
-            style: 'custom',
-            numberMonthsDisplayed: monthsToShow,
-            enableRangeSelection: false,
-            mouseOnDay: function (e) {
-                let event = e.events.length > 0 ? e.events[0] : null;
-
-                let content = '<div class="event-tooltip-content">';
-                if (!event || event.fileCount === 0) {
-                    content += '<div>No replicates</div>';
-                }
-                else {
-                    content += '<div>' + event.fileCount + ' replicate' + (event.fileCount === 1 ? '' : 's') + ' acquired</div>';
-                    content += '<div>' + event.runCount + ' Skyline document' + (event.runCount === 1 ? '' : 's') + '</div>';
-                }
-                content += '</div>';
-
-                $(e.element).popover({
-                    trigger: 'manual',
-                    container: 'body',
-                    html: true,
-                    content: content
-                });
-                $(e.element).popover('show');
-            },
-            mouseOutDay: function (e) {
-                $(e.element).popover('hide');
-            },
-            clickDay: function (e) {
-                // Drill into the samples acquired on the clicked day, matching the summary-grid links:
-                // navigate to this page on the Samples tab with a single-day AcquiredTime filter applied.
-                let event = e.events && e.events.length > 0 ? e.events[0] : null;
-                if (!event || !event.fileCount) {
-                    return;
-                }
-                window.location = LABKEY.ActionURL.buildURL('targetedms', 'showInstrument', null, {
-                    name: instrumentName,
-                    utilizationTab: 'samples',
-                    'SampleFile.AcquiredTime~dateeq': formatDate(dateOnly(e.date))
-                });
-            },
-            dataSource: data
-        });
-
-        calendar.setCustomDayRenderer(function (element, date) {
-            let events = calendar.getEvents(date);
-            if (events && events.length) {
-                let e = events[0];
-                if (e.fileCount > 0) {
-                    let divisor = Math.max(maxFileCount, 1);
-                    element.classList.add('heatmap-shaded');
-                    element.classList.add('heatmap-shade' + (Math.round((e.fileCount / divisor) * 13.0)));
-                }
+    // Column header menus open inside the scrolling part of the grid, so keep them within its right edge and make room below
+    $(document).on('shown.bs.dropdown hidden.bs.dropdown', '.content-left form[id^="lk-region-"] .lk-region-section.center', function(e) {
+        this.style.paddingBottom = '';
+        const menu = $(e.target).find('.dropdown-menu:visible');
+        if (e.type === 'shown' && menu.length) {
+            const bounds = this.getBoundingClientRect();
+            menu.toggleClass('dropdown-menu-right', menu[0].getBoundingClientRect().right > bounds.right);
+            const hidden = menu[0].getBoundingClientRect().bottom - bounds.bottom;
+            if (hidden > 0) {
+                this.style.paddingBottom = Math.ceil(hidden) + 20 + 'px'; // Extra for the menu's shadow and a scrollbar
             }
-        });
-
-        honorRequestedTab();
+        }
+        else {
+            $(e.target).find('.dropdown-menu').removeClass('dropdown-menu-right');
+        }
     });
+
+    activate(getInitialTab());
 })();
 </script>

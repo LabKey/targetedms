@@ -15,6 +15,7 @@
  */
 package org.labkey.targetedms.query;
 
+import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.labkey.api.data.Container;
 import org.labkey.api.data.ContainerFilter;
@@ -27,6 +28,7 @@ import org.labkey.api.security.User;
 import org.labkey.targetedms.TargetedMSSchema;
 import org.labkey.targetedms.parser.list.ListDefinition;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -41,7 +43,8 @@ public class SkylineListSchema extends UserSchema
     public static final String ID_SEPARATOR = "_";
     public static final String UNION_PREFIX = "All" + ID_SEPARATOR;
 
-    private final Map<ContainerFilter, List<ListDefinition>> _listDefinitions = new HashMap<>();
+    // Keyed by ContainerFilter.getCacheKey(), as ContainerFilter doesn't implement hashCode()
+    private final Map<String, List<ListDefinition>> _listDefinitions = new HashMap<>();
 
     static public void register(Module module)
     {
@@ -60,10 +63,12 @@ public class SkylineListSchema extends UserSchema
         super(SCHEMA_NAME, "Contains data from custom lists imported from Skyline documents", user, container, TargetedMSSchema.getSchema());
     }
 
-    private List<ListDefinition> getListDefinitions(@Nullable ContainerFilter containerFilter)
+    /** @return all lists in scope, cached for the lifetime of this schema. See {@link SkylineListManager#getListDefinitions} for ordering */
+    @NotNull
+    public List<ListDefinition> getListDefinitions(@Nullable ContainerFilter containerFilter)
     {
-        containerFilter = containerFilter == null ? getDefaultContainerFilter() : containerFilter;
-        return _listDefinitions.computeIfAbsent(containerFilter, (cf) -> SkylineListManager.getListDefinitions(getContainer(), cf));
+        ContainerFilter cf = containerFilter == null ? getDefaultContainerFilter() : containerFilter;
+        return _listDefinitions.computeIfAbsent(cf.getCacheKey(), _ -> Collections.unmodifiableList(SkylineListManager.getListDefinitions(getContainer(), cf)));
     }
 
     @Override

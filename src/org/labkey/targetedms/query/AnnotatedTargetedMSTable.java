@@ -137,7 +137,7 @@ public class AnnotatedTargetedMSTable extends TargetedMSTable
             {
                 String lookup = annotationSetting.getMaxLookup();
                 // Look at all the lists with the same name in this scope
-                List<ListDefinition> listDefs = SkylineListManager.getListDefinitions(getContainer(), getContainerFilter());
+                List<ListDefinition> listDefs = getUserSchema().getSkylineListSchema().getListDefinitions(getContainerFilter());
                 listDefs = listDefs.stream().filter((l) -> lookup.equals(l.getName())).toList();
                 if (!listDefs.isEmpty())
                 {
@@ -148,7 +148,7 @@ public class AnnotatedTargetedMSTable extends TargetedMSTable
                         @Override
                         public @Nullable TableInfo getLookupTableInfo()
                         {
-                            return new SkylineListSchema(getUserSchema().getUser(), _userSchema.getContainer()).getTable(listDef.getUnionUserSchemaTableName(), getContainerFilter());
+                            return getUserSchema().getSkylineListSchema().getTable(listDef.getUnionUserSchemaTableName(), getContainerFilter());
                         }
                     };
                     fk.addJoin(_joinType.getRunIdFieldKey(), "RunId", false);

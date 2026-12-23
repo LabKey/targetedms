@@ -5061,8 +5061,6 @@ public class TargetedMSController extends SpringActionController
         }
 
         private static final String FOLDER_SUMMARY = "FolderSummary";
-        private static final String UTILIZATION_BY_DAY = "UtilizationByDay";
-        private static final String UTILIZATION_BY_MONTH = "UtilizationByMonth";
 
         private InstrumentForm _form;
 
@@ -5075,42 +5073,11 @@ public class TargetedMSController extends SpringActionController
         @Override
         protected QueryView createQueryView(InstrumentForm form, BindException errors, boolean forExport, @Nullable String dataRegion)
         {
-            if (TargetedMSSchema.TABLE_SAMPLE_FILE.equalsIgnoreCase(dataRegion))
-            {
-                QuerySettings settings = new QuerySettings(getViewContext(), TargetedMSSchema.TABLE_SAMPLE_FILE, TargetedMSSchema.TABLE_SAMPLE_FILE);
-                Sort sort = new Sort();
-                sort.appendSortColumn(FieldKey.fromParts("AcquiredTime"), Sort.SortDirection.DESC, false);
-                settings.setBaseSort(sort);
-                settings.setBaseFilter(new SimpleFilter(FieldKey.fromParts("InstrumentNickname"), form.getName()));
-                settings.setContainerFilterName(ContainerFilter.Type.AllFolders.name());
-                TargetedMSSchema schema = new TargetedMSSchema(getUser(), getContainer());
-                return schema.createView(getViewContext(), settings, errors);
-            }
             if (FOLDER_SUMMARY.equalsIgnoreCase(dataRegion))
             {
                 QuerySettings settings = new QuerySettings(getViewContext(), FOLDER_SUMMARY, "InstrumentSummaryByFolder");
                 settings.setBaseFilter(new SimpleFilter(FieldKey.fromParts("InstrumentNickname"), form.getName()));
                 settings.setContainerFilterName(ContainerFilter.Type.AllFolders.name());
-                TargetedMSSchema schema = new TargetedMSSchema(getUser(), getContainer());
-                return schema.createView(getViewContext(), settings, errors);
-            }
-            if (UTILIZATION_BY_DAY.equalsIgnoreCase(dataRegion))
-            {
-                QuerySettings settings = new QuerySettings(getViewContext(), UTILIZATION_BY_DAY, "InstrumentUtilizationByDay");
-                settings.setBaseSort(new Sort("-AcquisitionDate"));
-                settings.setBaseFilter(new SimpleFilter(FieldKey.fromParts("InstrumentNickname"), form.getName()));
-                settings.setContainerFilterName(ContainerFilter.Type.AllFolders.name());
-                settings.setFieldKeys(List.of(FieldKey.fromParts("AcquisitionDate"), FieldKey.fromParts("RunCount"), FieldKey.fromParts("ReplicateCount")));
-                TargetedMSSchema schema = new TargetedMSSchema(getUser(), getContainer());
-                return schema.createView(getViewContext(), settings, errors);
-            }
-            if (UTILIZATION_BY_MONTH.equalsIgnoreCase(dataRegion))
-            {
-                QuerySettings settings = new QuerySettings(getViewContext(), UTILIZATION_BY_MONTH, "InstrumentUtilizationByMonth");
-                settings.setBaseSort(new Sort("-MonthStart"));
-                settings.setBaseFilter(new SimpleFilter(FieldKey.fromParts("InstrumentNickname"), form.getName()));
-                settings.setContainerFilterName(ContainerFilter.Type.AllFolders.name());
-                settings.setFieldKeys(List.of(FieldKey.fromParts("MonthStart"), FieldKey.fromParts("RunCount"), FieldKey.fromParts("ReplicateCount")));
                 TargetedMSSchema schema = new TargetedMSSchema(getUser(), getContainer());
                 return schema.createView(getViewContext(), settings, errors);
             }
@@ -5160,49 +5127,12 @@ public class TargetedMSController extends SpringActionController
             infoRowView.setFrame(WebPartView.FrameType.NONE);
             result.addView(infoRowView);
 
-            QueryView byDayView = createInitializedQueryView(form, errors, false, UTILIZATION_BY_DAY);
-            byDayView.setFrame(WebPartView.FrameType.NONE);
-            QueryView byMonthView = createInitializedQueryView(form, errors, false, UTILIZATION_BY_MONTH);
-            byMonthView.setFrame(WebPartView.FrameType.NONE);
-            QueryView sampleFileView = createInitializedQueryView(form, errors, false, TargetedMSSchema.TABLE_SAMPLE_FILE);
-            sampleFileView.setFrame(WebPartView.FrameType.NONE);
-
-            var utilizationView = new JspView<>("/org/labkey/targetedms/view/instrumentUtilization.jsp",
-                    new InstrumentUtilizationBean(byDayView, byMonthView, sampleFileView));
+            var utilizationView = new JspView<>("/org/labkey/targetedms/view/instrumentUtilization.jsp");
             utilizationView.setTitle("Instrument Utilization Across Folders");
             utilizationView.setFrame(WebPartView.FrameType.PORTAL);
             result.addView(utilizationView);
 
             return result;
-        }
-    }
-
-    public static class InstrumentUtilizationBean
-    {
-        private final QueryView _byDayView;
-        private final QueryView _byMonthView;
-        private final QueryView _sampleFileView;
-
-        public InstrumentUtilizationBean(QueryView byDayView, QueryView byMonthView, QueryView sampleFileView)
-        {
-            _byDayView = byDayView;
-            _byMonthView = byMonthView;
-            _sampleFileView = sampleFileView;
-        }
-
-        public QueryView getByDayView()
-        {
-            return _byDayView;
-        }
-
-        public QueryView getByMonthView()
-        {
-            return _byMonthView;
-        }
-
-        public QueryView getSampleFileView()
-        {
-            return _sampleFileView;
         }
     }
 

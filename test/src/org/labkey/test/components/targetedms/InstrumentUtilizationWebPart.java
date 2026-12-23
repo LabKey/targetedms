@@ -26,7 +26,7 @@ import org.openqa.selenium.WebElement;
  * The "Instrument Utilization Across Folders" web part on the Show Instrument page. It shows an
  * instrument's utilization, aggregated across all readable folders, in four tabs: a heatmap calendar,
  * a by-month summary grid, a by-day summary grid, and the full sample-file listing. Only the active
- * tab's pane is visible at a time.
+ * tab's pane is visible at a time, and each tab loads its data the first time it is shown.
  */
 public class InstrumentUtilizationWebPart extends BodyWebPart<InstrumentUtilizationWebPart.Elements>
 {
@@ -73,47 +73,49 @@ public class InstrumentUtilizationWebPart extends BodyWebPart<InstrumentUtilizat
 
     public InstrumentUtilizationWebPart showByDay()
     {
-        if (!isByDayVisible())
-            elementCache().byDayTab.click();
-        WebDriverWrapper.waitFor(this::isByDayVisible, "By Day tab did not become visible", 5000);
+        getByDayTable();
         return this;
     }
 
     public InstrumentUtilizationWebPart showByMonth()
     {
-        if (!isByMonthVisible())
-            elementCache().byMonthTab.click();
-        WebDriverWrapper.waitFor(this::isByMonthVisible, "By Month tab did not become visible", 5000);
+        getByMonthTable();
         return this;
     }
 
     public InstrumentUtilizationWebPart showSamples()
     {
-        if (!isSamplesVisible())
-            elementCache().samplesTab.click();
-        WebDriverWrapper.waitFor(this::isSamplesVisible, "Samples tab did not become visible", 5000);
+        getSamplesTable();
         return this;
     }
 
-    /** Selects the By Day tab (a hidden data region reports no cell text) and returns its grid. */
+    public boolean isGridLoaded(String regionName)
+    {
+        return DataRegionTable.DataRegion(getDriver()).withName(regionName).findOptional().isPresent();
+    }
+
+    /** Selects the tab if needed (a hidden data region reports no cell text) and waits for its grid to load. */
+    private DataRegionTable showGrid(WebElement tab, WebElement pane, String regionName)
+    {
+        if (!pane.isDisplayed())
+            tab.click();
+        WebDriverWrapper.waitFor(pane::isDisplayed, regionName + " tab did not become visible", 5000);
+        return DataRegionTable.DataRegion(getDriver()).withName(regionName).waitFor();
+    }
+
     public DataRegionTable getByDayTable()
     {
-        showByDay();
-        return new DataRegionTable(BY_DAY_REGION, getDriver());
+        return showGrid(elementCache().byDayTab, elementCache().byDayPane, BY_DAY_REGION);
     }
 
-    /** Selects the By Month tab (a hidden data region reports no cell text) and returns its grid. */
     public DataRegionTable getByMonthTable()
     {
-        showByMonth();
-        return new DataRegionTable(BY_MONTH_REGION, getDriver());
+        return showGrid(elementCache().byMonthTab, elementCache().byMonthPane, BY_MONTH_REGION);
     }
 
-    /** Selects the Samples tab (a hidden data region reports no cell text) and returns the sample-file grid. */
     public DataRegionTable getSamplesTable()
     {
-        showSamples();
-        return new DataRegionTable(SAMPLE_FILE_REGION, getDriver());
+        return showGrid(elementCache().samplesTab, elementCache().samplesPane, SAMPLE_FILE_REGION);
     }
 
     /**
@@ -127,7 +129,7 @@ public class InstrumentUtilizationWebPart extends BodyWebPart<InstrumentUtilizat
         InstrumentUtilizationWebPart reloaded = new InstrumentUtilizationWebPart(getDriver());
         WebDriverWrapper.waitFor(reloaded::isSamplesVisible,
                 "Samples tab did not open after the drill-in navigation", reloaded.getWrapper().defaultWaitForPage);
-        return reloaded;
+        return reloaded.showSamples();
     }
 
     /** Sum of the (integer) "Replicate Count" column, i.e. the total number of replicates represented by the grid. */
