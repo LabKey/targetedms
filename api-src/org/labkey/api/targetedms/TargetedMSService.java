@@ -34,6 +34,7 @@ import org.labkey.api.view.ViewBackgroundInfo;
 import java.nio.file.Path;
 import java.util.Date;
 import java.util.List;
+import java.util.function.Consumer;
 
 /**
  * User: vsharma
@@ -76,7 +77,8 @@ public interface TargetedMSService
 
     boolean updateSkydDataId(ITargetedMSRun run, ExpData newSkydData, User user);
 
-    List<? extends SkylineAnnotation> getReplicateAnnotations(Container container);
+    /** Streams the container's distinct replicate annotation name/value pairs, sorted by name and then value */
+    void forEachReplicateAnnotation(Container container, Consumer<SkylineAnnotation> consumer);
     void registerSkylineDocumentImportListener(SkylineDocumentImportListener skyLineDocumentImportListener);
     List<SkylineDocumentImportListener> getSkylineDocumentImportListener();
     void registerTargetedMSFolderTypeListener(TargetedMSFolderTypeListener listener);

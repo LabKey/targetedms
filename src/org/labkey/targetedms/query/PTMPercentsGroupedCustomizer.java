@@ -39,7 +39,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -109,11 +108,7 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         var stressedSamples = getSampleMetadata(tableInfo.getUserSchema().getContainer());
         long runId = getRunId(tableInfo);
 
-        List<Protein> proteins = PeptideGroupManager.getProteinsForRun(runId);
-        Function<Long, Protein> proteinGetter = (peptideGroupId) -> {
-            Optional<Protein> opt = proteins.stream().filter(p -> p.getPeptideGroupId() == peptideGroupId.intValue()).findFirst();
-            return opt.orElse(null);
-        };
+        Function<Long, Protein> proteinGetter = new PeptideGroupIdProteinGetter();
         Set<String> terminalModifications = ModificationManager.getTerminalStructuralModificationNames(runId);
 
         for (ColumnInfo c : tableInfo.getColumns())
@@ -230,7 +225,10 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         @Override
         public Protein apply(Long peptideGroupId)
         {
-            return _proteins.computeIfAbsent(peptideGroupId, PeptideGroupManager::getProteinForPeptideGroupId);
+            // computeIfAbsent() doesn't remember nulls, so it would requery for every row of a group without a protein
+            if (!_proteins.containsKey(peptideGroupId))
+                _proteins.put(peptideGroupId, PeptideGroupManager.getProteinForPeptideGroupId(peptideGroupId));
+            return _proteins.get(peptideGroupId);
         }
     }
 }

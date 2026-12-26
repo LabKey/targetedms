@@ -886,7 +886,7 @@ public class TargetedMSController extends SpringActionController
                 }
                 else
                 {
-                    if (writable.containsKey("selectedAnnotations") && (ReplicateManager.getReplicateAnnotationNameValues(getContainer()).isEmpty()))
+                    if (writable.containsKey("selectedAnnotations") && !ReplicateManager.hasReplicateAnnotations(getContainer()))
                     {
                         // If there are no replicate annotations in this folder anymore, remove any saved annotation filters
                         // Issue 35726: No way to clear previously saved replicate annotation values in QC plots if folder no longer contains annotations
@@ -1276,9 +1276,6 @@ public class TargetedMSController extends SpringActionController
         {
             ApiSimpleResponse response = new ApiSimpleResponse();
 
-            // Returned annotations are already sorted by name, value
-            List<ReplicateAnnotation> replicateAnnotations = ReplicateManager.getReplicateAnnotationNameValues(getContainer());
-
             /*
               JSON example -
               replicateAnnotations:
@@ -1289,24 +1286,14 @@ public class TargetedMSController extends SpringActionController
               ]
              */
             JSONArray annotations = new JSONArray();
+            Map<String, JSONArray> valuesByName = new HashMap<>();
 
-            JSONObject annotation = null;
-            JSONArray values = null;
-
-            for(ReplicateAnnotation ra: replicateAnnotations)
-            {
-                if(annotation == null || !ra.getName().equals(annotation.get("name")))
-                {
-                    annotation = new JSONObject();
-                    annotation.put("name", ra.getName());
-                    values = new JSONArray();
-                    annotation.put("values", values);
-
-                    annotations.put(annotation);
-                }
-
-                values.put(ra.getValue());
-            }
+            ReplicateManager.forEachReplicateAnnotationNameValue(getContainer(), ra ->
+                valuesByName.computeIfAbsent(ra.getName(), name -> {
+                    JSONArray values = new JSONArray();
+                    annotations.put(new JSONObject().put("name", name).put("values", values));
+                    return values;
+                }).put(ra.getValue()));
 
             response.put("replicateAnnotations", annotations);
             return response;
