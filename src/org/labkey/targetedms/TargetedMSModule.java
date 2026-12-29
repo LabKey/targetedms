@@ -234,7 +234,7 @@ public class TargetedMSModule extends SpringModule implements ProteomicsModule
     @Override
     public Double getSchemaVersion()
     {
-        return 26.009;
+        return 27.000;
     }
 
     @Override
