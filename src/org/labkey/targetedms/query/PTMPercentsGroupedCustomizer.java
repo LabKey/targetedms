@@ -108,7 +108,7 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         var stressedSamples = getSampleMetadata(tableInfo.getUserSchema().getContainer());
         long runId = getRunId(tableInfo);
 
-        Function<Long, Protein> proteinGetter = new PeptideGroupIdProteinGetter();
+        Function<Long, Protein> proteinGetter = new CdrProteinGetter(runId);
         Set<String> terminalModifications = ModificationManager.getTerminalStructuralModificationNames(runId);
 
         for (ColumnInfo c : tableInfo.getColumns())
@@ -216,6 +216,29 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
             result.put(Pair.of(replicateName, runId), Pair.of(stressed, description));
         });
         return result;
+    }
+
+    /** Looks up a run's proteins by peptideGroupId, returning null for those without CDR ranges */
+    public static class CdrProteinGetter implements Function<Long, Protein>
+    {
+        private final long _runId;
+        private Map<Long, Protein> _proteins;
+
+        public CdrProteinGetter(long runId)
+        {
+            _runId = runId;
+        }
+
+        @Override
+        public Protein apply(Long peptideGroupId)
+        {
+            if (_proteins == null)
+            {
+                _proteins = new LongHashMap<>();
+                PeptideGroupManager.getProteinsWithCdrRanges(_runId).forEach(p -> _proteins.putIfAbsent(p.getPeptideGroupId(), p));
+            }
+            return _proteins.get(peptideGroupId);
+        }
     }
 
     /** Look up proteins on demand by peptideGroupId, caching them for reuse */

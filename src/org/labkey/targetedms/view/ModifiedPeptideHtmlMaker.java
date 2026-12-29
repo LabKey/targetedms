@@ -30,6 +30,7 @@ import org.labkey.targetedms.query.IsotopeLabelManager;
 import org.labkey.targetedms.query.ModificationManager;
 import org.labkey.targetedms.query.PeptideGroupManager;
 import org.labkey.targetedms.query.PeptideManager;
+import org.labkey.targetedms.query.PTMPercentsGroupedCustomizer.CdrProteinGetter;
 import org.labkey.targetedms.query.PTMPercentsGroupedCustomizer.PeptideGroupIdProteinGetter;
 
 import java.util.ArrayList;
@@ -57,6 +58,9 @@ public class ModifiedPeptideHtmlMaker
     private final Map<Long, List<Protein>> _proteins = new LongHashMap<>();
 
     private final PeptideGroupIdProteinGetter _proteinGetter = new PeptideGroupIdProteinGetter();
+
+    /** RunId -> the run's proteins that have CDR ranges */
+    private final Map<Long, CdrProteinGetter> _cdrProteinGetters = new LongHashMap<>();
 
     /** Whether to include fixed modifications in the formatting */
     private final boolean _highlightFixedMods;
@@ -201,7 +205,8 @@ public class ModifiedPeptideHtmlMaker
         CrossLinkedPeptideInfo crossLink = new CrossLinkedPeptideInfo(altSequence);
 
         Set<Integer> cdrIndices = new HashSet<>();
-        Protein protein = getProtein(peptideGroupId, runId);
+        // The protein is only needed for its CDR ranges, so avoid a query per peptide group
+        Protein protein = runId == null || peptideGroupId == null ? null : _cdrProteinGetters.computeIfAbsent(runId, CdrProteinGetter::new).apply(peptideGroupId);
         if (protein != null)
         {
             String sequence = protein.getSequence();

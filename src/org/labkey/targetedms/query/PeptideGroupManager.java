@@ -91,6 +91,12 @@ public class PeptideGroupManager
         return getProteins(new SQLFragment("pg.RunId = ?", runId));
     }
 
+    /** Loads only the proteins annotated with CDR ranges, which few runs have */
+    public static List<Protein> getProteinsWithCdrRanges(long runId)
+    {
+        return getProteins(SQLFragment.unsafe("pg.RunId = ? AND pga.Value IS NOT NULL", runId));
+    }
+
     public static Protein getProteinForPeptideGroupId(long id)
     {
         List<Protein> result = getProteins(new SQLFragment("pg.Id = ?", id));
