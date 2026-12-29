@@ -127,9 +127,9 @@ public class ModifiedPeptideHtmlMaker
         return runId == null ? Collections.emptyList() : _proteins.computeIfAbsent(runId, id -> PeptideGroupManager.getProteinsForRun(runId));
     }
 
-    public Protein getProtein(Long peptideGroupId, Long runId)
+    public Protein getProtein(Long peptideGroupId)
     {
-        return runId == null || peptideGroupId == null ? null : _proteinGetter.apply(peptideGroupId);
+        return peptideGroupId == null ? null : _proteinGetter.apply(peptideGroupId);
     }
 
     /**
