@@ -188,10 +188,10 @@ import org.labkey.api.view.WebPartView;
 import org.labkey.api.view.template.ClientDependency;
 import org.labkey.api.view.template.PageConfig;
 import org.labkey.api.writer.HtmlWriter;
+import org.labkey.targetedms.chart.ChromatogramChartData;
 import org.labkey.targetedms.chart.ChromatogramChartMakerFactory;
 import org.labkey.targetedms.chart.ComparisonChartMaker;
 import org.labkey.targetedms.chart.VegaChartSerializer;
-import org.labkey.targetedms.chart.VegaChromatogramData;
 import org.labkey.targetedms.chromlib.ChromatogramLibraryUtils;
 import org.labkey.targetedms.clustergrammer.ClustergrammerClient;
 import org.labkey.targetedms.clustergrammer.ClustergrammerHeatMap;
@@ -2045,7 +2045,7 @@ public class TargetedMSController extends SpringActionController
             // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
-                new ApiSimpleResponse(VegaChromatogramData.toMap(molecule
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
                         ? factory.createMoleculeTransitionDatasets(tci, pci, getUser(), getContainer())
                         : factory.createTransitionDatasets(tci, pci, getUser(), getContainer()), true)).render(new ApiJsonWriter(response));
                 return;
@@ -2162,7 +2162,7 @@ public class TargetedMSController extends SpringActionController
             // SPIKE: JFreeChart-free data for the Vega-Lite chart; the page shows one legend for all group charts
             if ("vega".equals(form.getFormat()))
             {
-                new ApiSimpleResponse(VegaChromatogramData.toMap(factory.createGroupDatasets(group, sampleFile, getViewContext()), false))
+                new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createGroupDatasets(group, sampleFile, getViewContext()), false))
                         .render(new ApiJsonWriter(response));
                 return;
             }
@@ -2203,7 +2203,7 @@ public class TargetedMSController extends SpringActionController
             // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
-                new ApiSimpleResponse(VegaChromatogramData.toMap(molecule
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
                         ? factory.createMoleculePrecursorDatasets(pChromInfo, getUser(), getContainer())
                         : factory.createPrecursorDatasets(pChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
                 return;
@@ -2418,7 +2418,7 @@ public class TargetedMSController extends SpringActionController
             // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
-                new ApiSimpleResponse(VegaChromatogramData.toMap(molecule
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
                         ? factory.createMoleculeDatasets(gmChromInfo, getUser(), getContainer())
                         : factory.createPeptideDatasets(gmChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
                 return;
@@ -5802,7 +5802,7 @@ public class TargetedMSController extends SpringActionController
             // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()))
             {
-                new ApiSimpleResponse(VegaChromatogramData.toMap(factory.createSampleFileDatasets(chromInfo, getUser(), getContainer()), false, "Time", "Value"))
+                new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createSampleFileDatasets(chromInfo, getUser(), getContainer()), false, "Time", "Value"))
                         .render(new ApiJsonWriter(response));
                 return;
             }

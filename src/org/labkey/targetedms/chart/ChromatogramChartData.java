@@ -11,12 +11,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-// SPIKE: Vega-Lite chart data built from ChromatogramDataset without any JFreeChart objects
-public class VegaChromatogramData
+/** Turns ChromatogramDatasets into the JSON data that the browser uses to draw a chart */
+public class ChromatogramChartData
 {
-    // Same upper margins as ChromatogramChartMaker
-    private static final double SMALL_MARGIN = 0.15;
-    private static final double LARGE_MARGIN = 0.32;
+    private static final double X_MARGIN = 0.05;
 
     /** Builds the datasets and returns one chart with a panel for each dataset that has data */
     public static Map<String, Object> toMap(List<ChromatogramDataset> datasets, boolean legend)
@@ -46,12 +44,12 @@ public class VegaChromatogramData
         return result;
     }
 
-    /** Display range if known, else the range of all the data with 5% margins, as in a JFreeChart NumberAxis */
+    /** Display range if known, else the range of all the data with margins */
     private static List<Double> xDomain(List<ChromatogramDataset> datasets)
     {
         ChromatogramDataset first = datasets.get(0);
         if (first.getMinDisplayRetentionTime() != null && first.getMaxDisplayRetentionTime() != null)
-            return List.of(first.getMinDisplayRetentionTime(), Math.max(first.getMaxDisplayRetentionTime(), 1.0));
+            return List.of(first.getMinDisplayRetentionTime(), Math.max(first.getMaxDisplayRetentionTime(), ChromatogramDataset.MIN_AXIS_RANGE));
 
         DoubleSummaryStatistics x = datasets.stream()
                 .filter(ds -> ds.getPlainSeries() != null)
@@ -60,11 +58,10 @@ public class VegaChromatogramData
                 .mapToDouble(pt -> pt[0])
                 .summaryStatistics();
         if (x.getCount() == 0)
-            return List.of(0.0, 1.0);
+            return List.of(0.0, ChromatogramDataset.MIN_AXIS_RANGE);
 
         double range = x.getMax() - x.getMin();
-        // Show at least one minute
-        double expand = Math.max(0, (1.0 - range) / 2);
+        double expand = Math.max(0, (ChromatogramDataset.MIN_AXIS_RANGE - range) / 2);
         double lower = x.getMin() - expand;
         double upper = x.getMax() + expand;
         if (lower < 0)
@@ -72,7 +69,16 @@ public class VegaChromatogramData
             upper -= lower;
             lower = 0;
         }
-        return List.of(Math.max(0, lower - range * 0.05), upper + range * 0.05);
+        return List.of(Math.max(0, lower - range * X_MARGIN), upper + range * X_MARGIN);
+    }
+
+    /** Starts at zero. An empty chart shows 0 to 1, plus the margin */
+    private static List<Double> yDomain(ChromatogramDataset ds, Double maxY)
+    {
+        Double top = ds.getMaxDisplayIntensity() != null ? ds.getMaxDisplayIntensity() : maxY;
+        if (top == null)
+            top = ChromatogramDataset.MIN_AXIS_RANGE;
+        return List.of(0.0, Math.max(top * (1 + ds.getIntensityMargin()), ChromatogramDataset.MIN_AXIS_RANGE));
     }
 
     private static Map<String, Object> panel(ChromatogramDataset ds, String yLabel)
@@ -119,7 +125,6 @@ public class VegaChromatogramData
 
         List<Map<String, Object>> rules = new ArrayList<>();
         List<Map<String, Object>> annotations = new ArrayList<>();
-        boolean multiLine = false;
         for (ChromatogramDataset.ChartAnnotation a : ds.getChartAnnotations())
         {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -136,21 +141,13 @@ public class VegaChromatogramData
                 m.put("y", a.getIntensity());
                 m.put("labels", a.getLabels());
                 annotations.add(m);
-                multiLine |= a.getLabels().size() > 1;
             }
         }
 
-        // Y axis: starts at zero, upper margin as in ChromatogramChartMaker
-        double margin = multiLine ? LARGE_MARGIN : SMALL_MARGIN;
-        // An empty chart shows 0 to 1, plus the margin
-        double yTop = ds.getMaxDisplayIntensity() != null ? ds.getMaxDisplayIntensity() : (points.isEmpty() ? 1.0 : maxY);
-        double yUpper = Math.max(yTop * (1 + margin), 1.0);
-
-        int scale = ds.getIntensityScale();
         Map<String, Object> panel = new LinkedHashMap<>();
-        panel.put("yLabel", yLabel + " " + (scale == 1 ? "" : (scale == 1000 ? "10^3" : "10^6")));
-        panel.put("yDomain", List.of(0.0, yUpper));
-        panel.put("yScale", scale);
+        panel.put("yLabel", yLabel + " " + ds.getIntensityScaleLabel());
+        panel.put("yDomain", yDomain(ds, points.isEmpty() ? null : maxY));
+        panel.put("yScale", ds.getIntensityScale());
         panel.put("series", series);
         panel.put("points", points);
         panel.put("intervals", intervals);

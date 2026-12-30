@@ -197,6 +197,11 @@ public abstract class ChromatogramDataset
     }
 
 
+    /** Smallest range that an axis shows */
+    static final double MIN_AXIS_RANGE = 1.0;
+    private static final double LABEL_MARGIN = 0.15;
+    private static final double MULTI_LINE_LABEL_MARGIN = 0.32;
+
     public static final BasicStroke LINE = new BasicStroke(2.0f);
     public static final BasicStroke DASH_LINE = new BasicStroke(1.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
                                                        1.0f, new float[] {3.0f, 3.0f}, 1.0f);
@@ -257,6 +262,19 @@ public abstract class ChromatogramDataset
             _intensityScale = quotient < 1 ? 1 : (quotient > 1000 ? 1000000 : 1000);
         }
         return _intensityScale;
+    }
+
+    /** Shown after the intensity axis label */
+    public String getIntensityScaleLabel()
+    {
+        int scale = getIntensityScale();
+        return scale == 1 ? "" : (scale == 1000 ? "10^3" : "10^6");
+    }
+
+    /** Room above the highest peak, as a fraction of its intensity. Labels with more than one line need more */
+    public double getIntensityMargin()
+    {
+        return getChartAnnotations().stream().anyMatch(a -> a.getLabels().size() > 1) ? MULTI_LINE_LABEL_MARGIN : LABEL_MARGIN;
     }
 
     // Lower bound for retention time axis. Used when we are syncing the retention time axis across plots from all replicates.
