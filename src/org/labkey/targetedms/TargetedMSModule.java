@@ -714,6 +714,7 @@ public class TargetedMSModule extends SpringModule implements ProteomicsModule
     public @NotNull Set<Class<?>> getIntegrationTests()
     {
         return Set.of(
+            DownloadMenuAnalyticsTest.class,
             MsDataSourceUtil.TestCase.class,
             SkylineAuditLogManager.TestCase.class,
             TargetedMSContainerScopingTest.class
