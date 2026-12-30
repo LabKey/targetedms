@@ -16,7 +16,6 @@
 package org.labkey.targetedms.chart;
 
 import org.jfree.chart.JFreeChart;
-import org.jfree.data.xy.XYSeriesCollection;
 import org.labkey.api.data.Container;
 import org.labkey.api.security.User;
 import org.labkey.api.view.ViewContext;
@@ -28,6 +27,8 @@ import org.labkey.targetedms.parser.SampleFile;
 import org.labkey.targetedms.parser.SampleFileChromInfo;
 import org.labkey.targetedms.parser.Transition;
 import org.labkey.targetedms.parser.TransitionChromInfo;
+
+import java.util.List;
 
 /**
  * User: vsharma
@@ -70,104 +71,150 @@ public class ChromatogramChartMakerFactory
 
     public JFreeChart createTransitionChromChart(TransitionChromInfo tChromInfo, PrecursorChromInfo pChromInfo, User user, Container container)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.TransitionDataset(pChromInfo, tChromInfo, user, container));
+        return makeChart(createTransitionDatasets(tChromInfo, pChromInfo, user, container), true);
+    }
+
+    public List<ChromatogramDataset> createTransitionDatasets(TransitionChromInfo tChromInfo, PrecursorChromInfo pChromInfo, User user, Container container)
+    {
+        return List.of(new ChromatogramDataset.TransitionDataset(pChromInfo, tChromInfo, user, container));
     }
 
     public JFreeChart createMoleculeTransitionChromChart(TransitionChromInfo tChromInfo, PrecursorChromInfo pChromInfo, User user, Container container)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.MoleculeTransitionDataset(pChromInfo, tChromInfo, user, container));
+        return makeChart(createMoleculeTransitionDatasets(tChromInfo, pChromInfo, user, container), true);
+    }
+
+    public List<ChromatogramDataset> createMoleculeTransitionDatasets(TransitionChromInfo tChromInfo, PrecursorChromInfo pChromInfo, User user, Container container)
+    {
+        return List.of(new ChromatogramDataset.MoleculeTransitionDataset(pChromInfo, tChromInfo, user, container));
     }
 
     public JFreeChart createPrecursorChromChart(PrecursorChromInfo pChromInfo, User user, Container container)
     {
-        if(_showOptimizationPeaks)
+        return makeChart(createPrecursorDatasets(pChromInfo, user, container), _legend);
+    }
+
+    private JFreeChart makeChart(List<ChromatogramDataset> datasets, boolean legend)
+    {
+        return datasets.size() == 1
+                ? new ChromatogramChartMaker().make(datasets.get(0), legend)
+                : new ChromatogramChartMaker().make(datasets.get(0), datasets.get(1), legend);
+    }
+
+    /** One dataset for a combined or optimization graph, or the precursor and product ion datasets for a split graph */
+    public List<ChromatogramDataset> createPrecursorDatasets(PrecursorChromInfo pChromInfo, User user, Container container)
+    {
+        if (_showOptimizationPeaks)
         {
             // Split graph setting will be ignored if we are showing optimization peaks.
-            return new ChromatogramChartMaker().make(new ChromatogramDataset.PrecursorOptimizationPeakDataset(pChromInfo,
-                    _syncIntensity, _syncRt, user, container), _legend);
+            return List.of(new ChromatogramDataset.PrecursorOptimizationPeakDataset(pChromInfo, _syncIntensity, _syncRt, user, container));
         }
-        else if(!_splitGraph)
+
+        if (!_splitGraph)
         {
-            return new ChromatogramChartMaker().make(new ChromatogramDataset.PrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container), _legend);
+            return List.of(new ChromatogramDataset.PrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container));
         }
-        else
-        {
-            ChromatogramDataset.PrecursorDataset precursorIonDataset = new ChromatogramDataset.PrecursorSplitDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container);
-            ChromatogramDataset.PrecursorDataset productIonDataset = new ChromatogramDataset.ProductSplitDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container) {
-                @Override
-                int getSeriesOffset()
-                {
-                    XYSeriesCollection jfreePrecIonDataset = precursorIonDataset.getJFreeDataset();
-                    return jfreePrecIonDataset != null ? jfreePrecIonDataset.getSeriesCount() : 0;
-                }
-            };
-            return new ChromatogramChartMaker().make(precursorIonDataset, productIonDataset, _legend);
-        }
+
+        ChromatogramDataset.PrecursorDataset precursorIonDataset = new ChromatogramDataset.PrecursorSplitDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container);
+        ChromatogramDataset.PrecursorDataset productIonDataset = new ChromatogramDataset.ProductSplitDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container) {
+            @Override
+            int getSeriesOffset()
+            {
+                return precursorIonDataset.getSeriesCount();
+            }
+        };
+        return List.of(precursorIonDataset, productIonDataset);
     }
 
     public JFreeChart createMoleculePrecursorChromChart(PrecursorChromInfo pChromInfo, User user, Container container)
     {
-        if(!_splitGraph)
+        // The combined graph always shows its legend
+        return makeChart(createMoleculePrecursorDatasets(pChromInfo, user, container), !_splitGraph || _legend);
+    }
+
+    /** One dataset for a combined graph, or the precursor and product ion datasets for a split graph */
+    public List<ChromatogramDataset> createMoleculePrecursorDatasets(PrecursorChromInfo pChromInfo, User user, Container container)
+    {
+        if (!_splitGraph)
         {
-            return new ChromatogramChartMaker().make(new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container));
+            return List.of(new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container));
         }
-        else
+
+        ChromatogramDataset.PrecursorDataset precursorIonDataset = new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container)
         {
-            ChromatogramDataset.PrecursorDataset precursorIonDataset = new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container)
+            @Override
+            Transition.Type getTransitionType()
             {
-                @Override
-                Transition.Type getTransitionType()
-                {
-                    return Transition.Type.PRECURSOR;
-                }
+                return Transition.Type.PRECURSOR;
+            }
 
-                @Override
-                <T extends GeneralTransition> boolean include(T transition)
-                {
-                    return transition.isPrecursorIon();
-                }
-            };
-            ChromatogramDataset.PrecursorDataset productIonDataset = new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container) {
+            @Override
+            <T extends GeneralTransition> boolean include(T transition)
+            {
+                return transition.isPrecursorIon();
+            }
+        };
+        ChromatogramDataset.PrecursorDataset productIonDataset = new ChromatogramDataset.MoleculePrecursorDataset(pChromInfo, _syncIntensity, _syncIntensityBasedOnPrecursor, _syncRt, user, container)
+        {
+            @Override
+            Transition.Type getTransitionType()
+            {
+                return Transition.Type.PRODUCT;
+            }
 
-                @Override
-                Transition.Type getTransitionType()
-                {
-                    return Transition.Type.PRODUCT;
-                }
-                @Override
-                <T extends GeneralTransition> boolean include(T transition)
-                {
-                    return !transition.isPrecursorIon();
-                }
-                @Override
-                int getSeriesOffset()
-                {
-                    XYSeriesCollection jfreePrecIonDataset = precursorIonDataset.getJFreeDataset();
-                    return jfreePrecIonDataset != null ? jfreePrecIonDataset.getSeriesCount() : 0;
-                }
-            };
-            return new ChromatogramChartMaker().make(precursorIonDataset, productIonDataset, _legend);
-        }
+            @Override
+            <T extends GeneralTransition> boolean include(T transition)
+            {
+                return !transition.isPrecursorIon();
+            }
+
+            @Override
+            int getSeriesOffset()
+            {
+                return precursorIonDataset.getSeriesCount();
+            }
+        };
+        return List.of(precursorIonDataset, productIonDataset);
     }
 
     public JFreeChart createPeptideChromChart(GeneralMoleculeChromInfo pepChromInfo, User user, Container container)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.PeptideDataset(pepChromInfo, _syncIntensity, _syncRt, user, container), _legend);
+        return makeChart(createPeptideDatasets(pepChromInfo, user, container), _legend);
+    }
+
+    public List<ChromatogramDataset> createPeptideDatasets(GeneralMoleculeChromInfo pepChromInfo, User user, Container container)
+    {
+        return List.of(new ChromatogramDataset.PeptideDataset(pepChromInfo, _syncIntensity, _syncRt, user, container));
     }
 
     public JFreeChart createMoleculeChromChart(GeneralMoleculeChromInfo molChromInfo, User user, Container container)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.MoleculeDataset(molChromInfo, _syncIntensity, _syncRt, user, container), _legend);
+        return makeChart(createMoleculeDatasets(molChromInfo, user, container), _legend);
+    }
+
+    public List<ChromatogramDataset> createMoleculeDatasets(GeneralMoleculeChromInfo molChromInfo, User user, Container container)
+    {
+        return List.of(new ChromatogramDataset.MoleculeDataset(molChromInfo, _syncIntensity, _syncRt, user, container));
     }
 
     public JFreeChart createSampleFileChromChart(SampleFileChromInfo chromInfo, User user, Container container)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.SampleFileDataset(chromInfo, user, container), false, "Time", "Value");
+        return new ChromatogramChartMaker().make(createSampleFileDatasets(chromInfo, user, container).get(0), false, "Time", "Value");
+    }
+
+    public List<ChromatogramDataset> createSampleFileDatasets(SampleFileChromInfo chromInfo, User user, Container container)
+    {
+        return List.of(new ChromatogramDataset.SampleFileDataset(chromInfo, user, container));
     }
 
     public JFreeChart createGroupChart(PeptideGroup group, SampleFile sampleFile, ViewContext context)
     {
-        return new ChromatogramChartMaker().make(new ChromatogramDataset.GroupDataset(group, sampleFile, context, _syncIntensity, _syncRt), false, "Retention Time", "Intensity");
+        return makeChart(createGroupDatasets(group, sampleFile, context), false);
+    }
+
+    public List<ChromatogramDataset> createGroupDatasets(PeptideGroup group, SampleFile sampleFile, ViewContext context)
+    {
+        return List.of(new ChromatogramDataset.GroupDataset(group, sampleFile, context, _syncIntensity, _syncRt));
     }
 
     public void setSyncIntensityBasedOnPrecursor(boolean syncIntensityBasedOnPrecursor)

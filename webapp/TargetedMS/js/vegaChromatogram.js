@@ -51,7 +51,6 @@ LABKEY.targetedms.VegaChromatogram = {
         const params = new URL(chartUrl, window.location.origin).searchParams;
         const width = parseInt(params.get('chartWidth') || '400', 10);
         const height = parseInt(params.get('chartHeight') || '400', 10);
-        const renderer = LABKEY.ActionURL.getParameter('vegaRenderer') || 'svg';
         const fail = function () {
             if (!state.disposed)
                 targetElement.innerText = 'Failed to load';
@@ -67,6 +66,9 @@ LABKEY.targetedms.VegaChromatogram = {
                 try {
                     const t1 = performance.now();
                     const data = JSON.parse(xhr.responseText);
+                    const points = data.panels.reduce(function (n, p) { return n + p.points.length; }, 0);
+                    // Long traces make very large SVGs, so draw them on a canvas
+                    const renderer = LABKEY.ActionURL.getParameter('vegaRenderer') || (points > 5000 ? 'canvas' : 'svg');
                     const runtime = me.parseChart(data, width, height, false);
                     const t2 = performance.now();
 
@@ -84,7 +86,6 @@ LABKEY.targetedms.VegaChromatogram = {
                     state.view.runAsync().then(function () {
                         if (state.disposed)
                             return;
-                        const points = data.panels.reduce(function (n, p) { return n + p.points.length; }, 0);
                         me.timings.push({ fetchMs: t1 - t0, compileMs: t2 - t1, renderMs: performance.now() - t2, points: points, renderer: renderer });
                         me.addHover(host, plot, state.view, data);
                         me.addExportIcons(targetElement, data, width, height);
@@ -102,25 +103,12 @@ LABKEY.targetedms.VegaChromatogram = {
         const me = this;
         const spec = vegaLite.compile(me.buildSpec(data, width, height, forExport)).spec;
         const panels = me.visiblePanels(data);
-        const boxWidth = me.legendBoxWidth(panels, width);
-        if (!panels.length)
-            delete spec.legends;
-        // Vega-Lite can't show line dash and width in a color legend, so add them to the compiled spec
-        panels.forEach(function (p, i) {
-            const owner = panels.length > 1 ? spec.marks.find(function (m) { return m.name === 'concat_' + i + '_group'; }) : spec;
-            const keys = p.series.map(function (s) { return s.key; });
-            const layout = me.legendLayout(p, boxWidth);
-            spec.scales.push(
-                { name: 'legendDash_' + i, type: 'ordinal', domain: keys, range: p.series.map(function (s) { return s.dash || [1, 0]; }) },
-                { name: 'legendWidth_' + i, type: 'ordinal', domain: keys, range: p.series.map(function (s) { return s.width || 1; }) }
-            );
-            (owner.legends || []).forEach(function (legend) {
-                Object.assign(legend, { strokeDash: 'legendDash_' + i, strokeWidth: 'legendWidth_' + i,
-                    columns: layout.columns, labelLimit: layout.labelLimit,
-                    // Vega sizes the box to its entries, so an empty title pads it to the full width
-                    title: ' ', titleOrient: 'right', titleFontSize: 1, titlePadding: Math.max(0, boxWidth - 2 * me.LEGEND.padding - layout.contentWidth) });
-            });
-        });
+        // Vega legends can only align entries in columns, so draw our own with packed rows
+        delete spec.legends;
+        if (panels.length && data.legend !== false) {
+            const legend = me.legendMarks(me.legendLayout(me.allSeries(panels), me.legendBoxWidth(panels, width)));
+            (panels.length > 1 ? spec.marks[panels.length - 1] : spec).marks.push(legend);
+        }
         return vega.parse(spec);
     },
 
@@ -128,37 +116,74 @@ LABKEY.targetedms.VegaChromatogram = {
         return data.panels.filter(function (p) { return p.series.length > 0; });
     },
 
+    // Split graphs share one legend, as in JFreeChart
+    allSeries: function (panels) {
+        return panels.reduce(function (all, p) { return all.concat(p.series); }, []);
+    },
+
     // Same legend look as JFreeChart: 14px line samples, 12px Tahoma labels, black box
-    LEGEND: { line: 14, gap: 4, padding: 4, rowHeight: 20, font: 'Tahoma, Verdana, sans-serif', fontSize: 12, color: '#404040' },
+    LEGEND: { line: 14, gap: 4, padding: 4, rowHeight: 20, axisHeight: 38, font: 'Tahoma, Verdana, sans-serif', fontSize: 12, color: '#404040' },
 
     // The box ends at the plot's right edge and spans the y axis on the left
     legendBoxWidth: function (panels, width) {
         return width - (panels.length > 1 ? 20 : 11);
     },
 
-    // Fit as many entries per row as the width allows
-    legendLayout: function (panel, width) {
+    // Fill each row with as many entries as fit
+    legendLayout: function (series, width) {
         const L = this.LEGEND;
         const room = width - 2 * L.padding;
-        // Line sample, its caps and the gaps around the label
-        const extra = L.line + 5 + 2 * L.gap;
-        const entries = panel.series.map(function (s) {
-            return Math.min(room, extra + vega.textMetrics.width({ font: L.font, fontSize: L.fontSize }, s.key));
+        const labelX = L.line + L.gap;
+        const entries = [];
+        let x = 0, row = 0, rowWidth = 0;
+        series.forEach(function (s) {
+            const entryWidth = Math.min(room, labelX + Math.ceil(vega.textMetrics.width({ font: L.font, fontSize: L.fontSize }, s.key)) + 2);
+            if (x > 0 && x + entryWidth > room) {
+                x = 0;
+                row++;
+            }
+            entries.push({ value: s.key, x: L.padding + x, y: L.padding + row * L.rowHeight, w: entryWidth,
+                color: s.color, dash: s.dash || [1, 0], width: s.width || 1 });
+            rowWidth = x + entryWidth;
+            x = rowWidth + 2 * L.gap;
         });
-        // Each column is as wide as its widest entry
-        const totalWidth = function (columns) {
-            const widths = new Array(columns).fill(0);
-            entries.forEach(function (w, i) { widths[i % columns] = Math.max(widths[i % columns], w); });
-            return widths.reduce(function (a, b) { return a + b; }, 0);
-        };
-        let columns = Math.max(1, entries.length);
-        while (columns > 1 && totalWidth(columns) > room)
-            columns--;
         return {
-            columns: columns,
-            contentWidth: totalWidth(columns),
-            labelLimit: room - extra,
-            height: L.rowHeight * Math.ceil(entries.length / columns) + 2 * L.padding + 10
+            entries: entries,
+            labelX: labelX,
+            // JFreeChart shrinks and centers the box when all entries fit on one row
+            centered: row === 0,
+            width: row === 0 ? rowWidth + 2 * L.padding : width,
+            height: entries.length ? (row + 1) * L.rowHeight + 2 * L.padding : 0
+        };
+    },
+
+    legendMarks: function (layout) {
+        const L = this.LEGEND;
+        const middle = { field: 'y', offset: L.rowHeight / 2 };
+        const opacity = [
+            { test: "!length(data('legendSel_store')) || indexof(legendSel.s || [], datum.value) >= 0", value: 1 },
+            { value: 0.35 }
+        ];
+        // The legend selection listens for clicks on these mark names
+        const mark = function (type, name, enter, update) {
+            return { type: type, name: 's_legend_' + name, from: { data: 'legendEntries' },
+                encode: { enter: Object.assign({ cursor: { value: 'pointer' } }, enter), update: update || {} } };
+        };
+        return {
+            type: 'group', name: 'legendBox', interactive: false,
+            data: [{ name: 'legendEntries', values: layout.entries }],
+            encode: { update: {
+                x: { signal: layout.centered ? '(width - ' + layout.width + ') / 2' : 'width - ' + layout.width },
+                y: { field: { group: 'height' }, offset: L.axisHeight },
+                width: { value: layout.width }, height: { value: layout.height }, stroke: { value: 'black' }
+            } },
+            marks: [
+                mark('rect', 'entries', { x: { field: 'x' }, y: { field: 'y' }, width: { field: 'w' }, height: { value: L.rowHeight }, fill: { value: 'transparent' } }),
+                mark('rule', 'symbols', { x: { field: 'x' }, x2: { field: 'x', offset: L.line }, y: middle,
+                    stroke: { field: 'color' }, strokeWidth: { field: 'width' }, strokeDash: { field: 'dash' } }, { opacity: opacity }),
+                mark('text', 'labels', { x: { field: 'x', offset: layout.labelX }, y: middle, text: { field: 'value' }, baseline: { value: 'middle' },
+                    limit: { signal: 'datum.w - ' + layout.labelX }, font: { value: L.font }, fontSize: { value: L.fontSize }, fill: { value: L.color } }, { opacity: opacity })
+            ]
         };
     },
 
@@ -166,19 +191,15 @@ LABKEY.targetedms.VegaChromatogram = {
         const me = this;
         const panels = me.visiblePanels(data);
         const L = me.LEGEND;
-        const legendHeight = panels.reduce(function (n, p) { return n + me.legendLayout(p, me.legendBoxWidth(panels, width)).height; }, 0);
+        const series = me.allSeries(panels);
+        const legend = me.legendLayout(data.legend === false ? [] : series, me.legendBoxWidth(panels, width));
+        const legendHeight = legend.height;
         const spec = {
             $schema: 'https://vega.github.io/schema/vega-lite/v6.json',
             background: 'white',
             padding: 5,
             config: {
-                view: { stroke: '#808080' },
-                legend: {
-                    orient: 'bottom', symbolType: 'stroke', symbolSize: L.line * L.line,
-                    labelFont: L.font, labelFontSize: L.fontSize, labelColor: L.color, labelOffset: L.gap,
-                    columnPadding: L.gap, rowPadding: L.rowHeight - L.line, padding: L.padding,
-                    strokeColor: 'black', layout: { bottom: { anchor: 'end' } }
-                }
+                view: { stroke: '#808080' }
             }
         };
         let titleHeight = 0;
@@ -194,19 +215,18 @@ LABKEY.targetedms.VegaChromatogram = {
 
         if (panels.length <= 1) {
             const panel = panels[0] || data.panels[0];
-            return Object.assign(spec, me.panelSpec(panel, data, width, chartHeight + titleHeight, true, 0),
+            return Object.assign(spec, me.panelSpec(panel, series, data, width, chartHeight + titleHeight, true, 0),
                     { autosize: { type: 'fit', contains: 'padding' } });
         }
 
         // Vega-Lite can't auto-fit concatenated panels, so reserve fixed room for axes and legends
-        const panelHeight = (chartHeight - legendHeight - 45) / panels.length;
+        const panelHeight = (chartHeight - legendHeight - L.axisHeight - 18) / panels.length;
         return Object.assign(spec, {
             vconcat: panels.map(function (p, i) {
-                return me.panelSpec(p, data, width - 75, panelHeight, i === panels.length - 1, i);
+                return me.panelSpec(p, series, data, width - 75, panelHeight, i === panels.length - 1, i);
             }),
             spacing: 8,
-            // Split graph: precursor and product panels have different series
-            resolve: { scale: { color: 'independent' } }
+            resolve: { scale: { color: 'shared' } }
         });
     },
 
@@ -228,9 +248,9 @@ LABKEY.targetedms.VegaChromatogram = {
         return lines;
     },
 
-    panelSpec: function (p, data, width, height, showXAxis, index) {
-        const keys = p.series.map(function (s) { return s.key; });
-        const colors = p.series.map(function (s) { return s.color; });
+    panelSpec: function (p, allSeries, data, width, height, showXAxis, index) {
+        const keys = allSeries.map(function (s) { return s.key; });
+        const colors = allSeries.map(function (s) { return s.color; });
         const styles = new Map(p.series.map(function (s) { return [s.key, s]; }));
         const points = p.points.map(function (pt) {
             const style = styles.get(pt.s);
@@ -253,7 +273,6 @@ LABKEY.targetedms.VegaChromatogram = {
             scale: { domain: p.yDomain, nice: false, zero: false },
             axis: { grid: false, minExtent: 40, maxExtent: 40, labelExpr: "format(datum.value / " + scale + ", '" + yFmt + "')" }
         };
-        const legendSel = 'legend_' + index;
 
         const layers = [];
         if (p.intervals.length) {
@@ -267,15 +286,14 @@ LABKEY.targetedms.VegaChromatogram = {
         }
         layers.push({
             mark: { type: 'line', clip: true, interpolate: 'linear' },
-            params: [
-                { name: legendSel, select: { type: 'point', fields: ['s'] }, bind: 'legend' }
-            ],
+            // The first panel owns the legend selection, and all panels use it
+            params: index === 0 ? [{ name: 'legendSel', select: { type: 'point', fields: ['s'] }, bind: 'legend' }] : [],
             encoding: {
                 x: x, y: y,
                 color: { field: 's', type: 'nominal', title: null, scale: { domain: keys, range: colors }, sort: keys },
                 strokeDash: { field: 'dash', type: 'nominal', scale: null },
                 strokeWidth: { field: 'width', type: 'quantitative', scale: null },
-                opacity: { condition: { param: legendSel, value: 1 }, value: 0.08 }
+                opacity: { condition: { param: 'legendSel', value: 1 }, value: 0.08 }
             }
         });
         if (p.rules.length) {
@@ -288,8 +306,10 @@ LABKEY.targetedms.VegaChromatogram = {
                 ]
             });
         }
-        if (p.annotations.length) {
-            const ann = p.annotations.map(function (a) { return { x: a.x, y: a.y, color: a.color, text: a.labels.join('\n'), lines: a.labels.length }; });
+        // A label outside the plot would widen the whole chart
+        const annotations = p.annotations.filter(function (a) { return a.x >= data.xDomain[0] && a.x <= data.xDomain[1]; });
+        if (annotations.length) {
+            const ann = annotations.map(function (a) { return { x: a.x, y: a.y, color: a.color, text: a.labels.join('\n'), lines: a.labels.length }; });
             layers.push({
                 data: { values: ann },
                 layer: [
@@ -325,6 +345,7 @@ LABKEY.targetedms.VegaChromatogram = {
         tip.style.cssText = 'display: none; position: absolute; z-index: 10; padding: 4px 8px; background: white; color: #333; border: 1px solid #aaa; font-size: 11px; white-space: pre; pointer-events: none';
         host.append(marker, tip);
 
+        const yLabel = data.panels[0].yLabel.replace(/ (10\^\d+)?$/, '');
         const hide = function () { marker.style.display = tip.style.display = 'none'; };
         plot.addEventListener('pointerleave', hide);
         plot.addEventListener('pointermove', function (evt) {
@@ -340,7 +361,7 @@ LABKEY.targetedms.VegaChromatogram = {
             marker.style.display = 'block';
 
             tip.textContent = hit.series.key + '\n' + data.xLabel + ': ' + hit.point.x.toFixed(3) +
-                    '\nIntensity: ' + Math.round(hit.point.y).toLocaleString();
+                    '\n' + yLabel + ': ' + hit.point.y.toLocaleString(undefined, { maximumFractionDigits: Math.abs(hit.point.y) < 100 ? 2 : 0 });
             tip.style.display = 'block';
             // Flip to the left of the point when there's no room on the right
             const left = hit.clientX - hostRect.left;
@@ -370,7 +391,7 @@ LABKEY.targetedms.VegaChromatogram = {
                 return;
 
             // Ignore series that the legend selection has dimmed
-            const selected = view.data('legend_' + i + '_store').map(function (d) { return d.values[0]; });
+            const selected = view.data('legendSel_store').map(function (d) { return d.values[0]; });
             const xLow = xScale.invert(px - 30), xHigh = xScale.invert(px + 30);
             series.forEach(function (s) {
                 if (selected.length && selected.indexOf(s.info.key) < 0)
