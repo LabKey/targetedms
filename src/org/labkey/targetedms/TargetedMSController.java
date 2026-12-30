@@ -140,6 +140,7 @@ import org.labkey.api.security.RequiresLogin;
 import org.labkey.api.security.RequiresPermission;
 import org.labkey.api.security.SecurityManager;
 import org.labkey.api.security.User;
+import org.labkey.api.security.UserManager;
 import org.labkey.api.security.permissions.AdminPermission;
 import org.labkey.api.security.permissions.ApplicationAdminPermission;
 import org.labkey.api.security.permissions.InsertPermission;
@@ -6885,12 +6886,16 @@ public class TargetedMSController extends SpringActionController
             // request if the download opens on the same page.
             String timeout = "that=this; setTimeout(function(){location.href=that.href;},400);return false;";
 
+            // Don't send folder names that guests can't see
+            Container c = run.getContainer();
+            String path = PageFlowUtil.qh(c.hasPermission(UserManager.getGuestUser(), ReadPermission.class) ? c.getPath() : c.getId());
+
             // Wrap in try/catch as a hacky way to not care which GA variants are active
 
             // Universal Analytics - remove after conversion to GA4 is complete
-            onClickScript = "try {_gaq.push(['_trackEvent', 'SkyDocDownload', " + PageFlowUtil.qh(run.getContainer().getPath()) + ", " + PageFlowUtil.qh(run.getFileName()) + "]); } catch (err) {}";
+            onClickScript = "try {_gaq.push(['_trackEvent', 'SkyDocDownload', " + path + ", " + PageFlowUtil.qh(run.getFileName()) + "]); } catch (err) {}";
             // GA4 variant
-            onClickScript += "try {gtag('event', 'SkyDocDownload', {path: " + PageFlowUtil.qh(run.getContainer().getPath()) + ", fileName: " + PageFlowUtil.qh(run.getFileName()) + "}); } catch(err) {}";
+            onClickScript += "try {gtag('event', 'SkyDocDownload', {path: " + path + ", fileName: " + PageFlowUtil.qh(run.getFileName()) + "}); } catch(err) {}";
 
             onClickScript += timeout;
         }
