@@ -39,7 +39,6 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 
@@ -109,11 +108,7 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         var stressedSamples = getSampleMetadata(tableInfo.getUserSchema().getContainer());
         long runId = getRunId(tableInfo);
 
-        List<Protein> proteins = PeptideGroupManager.getProteinsForRun(runId);
-        Function<Long, Protein> proteinGetter = (peptideGroupId) -> {
-            Optional<Protein> opt = proteins.stream().filter(p -> p.getPeptideGroupId() == peptideGroupId.intValue()).findFirst();
-            return opt.orElse(null);
-        };
+        Function<Long, Protein> proteinGetter = new CdrProteinGetter(runId);
         Set<String> terminalModifications = ModificationManager.getTerminalStructuralModificationNames(runId);
 
         for (ColumnInfo c : tableInfo.getColumns())
@@ -223,6 +218,29 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         return result;
     }
 
+    /** Looks up a run's proteins by peptideGroupId, returning null for those without CDR ranges */
+    public static class CdrProteinGetter implements Function<Long, Protein>
+    {
+        private final long _runId;
+        private Map<Long, Protein> _proteins;
+
+        public CdrProteinGetter(long runId)
+        {
+            _runId = runId;
+        }
+
+        @Override
+        public Protein apply(Long peptideGroupId)
+        {
+            if (_proteins == null)
+            {
+                _proteins = new LongHashMap<>();
+                PeptideGroupManager.getProteinsWithCdrRanges(_runId).forEach(p -> _proteins.putIfAbsent(p.getPeptideGroupId(), p));
+            }
+            return _proteins.get(peptideGroupId);
+        }
+    }
+
     /** Look up proteins on demand by peptideGroupId, caching them for reuse */
     public static class PeptideGroupIdProteinGetter implements Function<Long, Protein>
     {
@@ -230,7 +248,10 @@ public class PTMPercentsGroupedCustomizer extends PTMPercentsCustomizer
         @Override
         public Protein apply(Long peptideGroupId)
         {
-            return _proteins.computeIfAbsent(peptideGroupId, PeptideGroupManager::getProteinForPeptideGroupId);
+            // computeIfAbsent() doesn't remember nulls, so it would requery for every row of a group without a protein
+            if (!_proteins.containsKey(peptideGroupId))
+                _proteins.put(peptideGroupId, PeptideGroupManager.getProteinForPeptideGroupId(peptideGroupId));
+            return _proteins.get(peptideGroupId);
         }
     }
 }

@@ -30,6 +30,8 @@ import org.labkey.targetedms.query.IsotopeLabelManager;
 import org.labkey.targetedms.query.ModificationManager;
 import org.labkey.targetedms.query.PeptideGroupManager;
 import org.labkey.targetedms.query.PeptideManager;
+import org.labkey.targetedms.query.PTMPercentsGroupedCustomizer.CdrProteinGetter;
+import org.labkey.targetedms.query.PTMPercentsGroupedCustomizer.PeptideGroupIdProteinGetter;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -37,7 +39,6 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -55,6 +56,11 @@ public class ModifiedPeptideHtmlMaker
 
     /** RunId -> all proteins in that run */
     private final Map<Long, List<Protein>> _proteins = new LongHashMap<>();
+
+    private final PeptideGroupIdProteinGetter _proteinGetter = new PeptideGroupIdProteinGetter();
+
+    /** RunId -> the run's proteins that have CDR ranges */
+    private final Map<Long, CdrProteinGetter> _cdrProteinGetters = new LongHashMap<>();
 
     /** Whether to include fixed modifications in the formatting */
     private final boolean _highlightFixedMods;
@@ -115,24 +121,15 @@ public class ModifiedPeptideHtmlMaker
         return getHtml(peptideId, peptideGroupId, null, altSequence, runId, previousAA, nextAA, useParens, strModIndices);
     }
 
-    public List<Protein> getProteins(Long runId)
+    /** Loads every protein in the run, including sequences. Use {@link #getProtein} when the peptide group is known. */
+    private List<Protein> getProteins(Long runId)
     {
         return runId == null ? Collections.emptyList() : _proteins.computeIfAbsent(runId, id -> PeptideGroupManager.getProteinsForRun(runId));
     }
 
-    public Protein getProtein(Long peptideGroupId, Long runId)
+    public Protein getProtein(Long peptideGroupId)
     {
-        List<Protein> proteins = getProteins(runId);
-
-        if (peptideGroupId != null)
-        {
-            Optional<Protein> match = proteins.stream().filter(p -> p.getPeptideGroupId() == peptideGroupId.intValue()).findFirst();
-            if (match.isPresent())
-            {
-                return match.get();
-            }
-        }
-        return null;
+        return peptideGroupId == null ? null : _proteinGetter.apply(peptideGroupId);
     }
 
     /**
@@ -208,7 +205,8 @@ public class ModifiedPeptideHtmlMaker
         CrossLinkedPeptideInfo crossLink = new CrossLinkedPeptideInfo(altSequence);
 
         Set<Integer> cdrIndices = new HashSet<>();
-        Protein protein = getProtein(peptideGroupId, runId);
+        // The protein is only needed for its CDR ranges, so avoid a query per peptide group
+        Protein protein = runId == null || peptideGroupId == null ? null : _cdrProteinGetters.computeIfAbsent(runId, CdrProteinGetter::new).apply(peptideGroupId);
         if (protein != null)
         {
             String sequence = protein.getSequence();

@@ -54,6 +54,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
 
 /**
  * User: vsharma
@@ -97,9 +98,9 @@ public class TargetedMSServiceImpl implements TargetedMSService
     }
 
     @Override
-    public List<? extends SkylineAnnotation> getReplicateAnnotations(Container container)
+    public void forEachReplicateAnnotation(Container container, Consumer<SkylineAnnotation> consumer)
     {
-        return ReplicateManager.getReplicateAnnotationNameValues(container);
+        ReplicateManager.forEachReplicateAnnotationNameValue(container, consumer);
     }
 
     @Override

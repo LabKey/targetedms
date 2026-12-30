@@ -36,6 +36,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * User: vsharma
@@ -218,21 +219,28 @@ public class ReplicateManager
         return uniqueAnnotationsList;
     }
 
-    public static List<ReplicateAnnotation> getReplicateAnnotationNameValues(Container container)
+    /** Streams the container's distinct replicate annotation name/value pairs, sorted by name and then value */
+    public static void forEachReplicateAnnotationNameValue(Container container, Consumer<? super ReplicateAnnotation> consumer)
     {
-        SQLFragment sql = new SQLFragment();
-        sql.append("SELECT DISTINCT annot.Name AS Name, annot.Value AS Value FROM ");
-        sql.append(TargetedMSManager.getTableInfoReplicateAnnotation(), "annot");
-        sql.append(" INNER JOIN ");
-        sql.append(TargetedMSManager.getTableInfoReplicate(), "replicate").append(" ON annot.ReplicateId = replicate.Id");
-        sql.append(" INNER JOIN ");
-        sql.append(TargetedMSManager.getTableInfoRuns(), "runs").append(" ON replicate.RunId = runs.Id");
-        sql.append(" WHERE ");
-        sql.append("runs.Container=?");
-        sql.add(container);
-        sql.append(" ORDER BY Name, Value");
+        SQLFragment sql = SQLFragment.unsafe("SELECT DISTINCT annot.Name AS Name, annot.Value AS Value")
+                .append(getReplicateAnnotationsFromSql(container))
+                .unsafeAppend(" ORDER BY Name, Value");
 
-        return new ArrayList<>(new SqlSelector(TargetedMSManager.getSchema(), sql).getCollection(ReplicateAnnotation.class));
+        new SqlSelector(TargetedMSManager.getSchema(), sql).forEach(ReplicateAnnotation.class, consumer::accept);
+    }
+
+    public static boolean hasReplicateAnnotations(Container container)
+    {
+        SQLFragment sql = SQLFragment.unsafe("SELECT annot.Id").append(getReplicateAnnotationsFromSql(container));
+        return new SqlSelector(TargetedMSManager.getSchema(), sql).exists();
+    }
+
+    private static SQLFragment getReplicateAnnotationsFromSql(Container container)
+    {
+        return SQLFragment.unsafe(" FROM ").append(TargetedMSManager.getTableInfoReplicateAnnotation(), "annot")
+                .unsafeAppend(" INNER JOIN ").append(TargetedMSManager.getTableInfoReplicate(), "replicate").unsafeAppend(" ON annot.ReplicateId = replicate.Id")
+                .unsafeAppend(" INNER JOIN ").append(TargetedMSManager.getTableInfoRuns(), "runs").unsafeAppend(" ON replicate.RunId = runs.Id")
+                .unsafeAppend(" WHERE runs.Container = ?", container);
     }
 
     public static TransitionSettings.Predictor getReplicatePredictor(long predictorId)

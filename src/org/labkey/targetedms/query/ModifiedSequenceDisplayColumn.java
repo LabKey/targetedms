@@ -313,7 +313,7 @@ public abstract class ModifiedSequenceDisplayColumn extends IconColumn implement
                         try
                         {
                             int index = Integer.parseInt(indexString);
-                            Protein p = getHtmlMaker().getProtein(peptideGroupId, runId);
+                            Protein p = getHtmlMaker().getProtein(peptideGroupId);
                             if (p != null && p.getSequence() != null)
                             {
                                 int startIndex = -1;
