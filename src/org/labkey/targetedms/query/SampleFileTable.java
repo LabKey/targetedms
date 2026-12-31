@@ -18,16 +18,21 @@ package org.labkey.targetedms.query;
 import org.apache.commons.io.FileUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import org.junit.Test;
 import org.labkey.api.data.Aggregate;
 import org.labkey.api.data.ColumnInfo;
 import org.labkey.api.data.Container;
 import org.labkey.api.data.ContainerFilter;
 import org.labkey.api.data.ContainerManager;
 import org.labkey.api.data.DataColumn;
+import org.labkey.api.data.DbScope;
 import org.labkey.api.data.JdbcType;
+import org.labkey.api.data.LookupColumn;
 import org.labkey.api.data.RenderContext;
 import org.labkey.api.data.SQLFragment;
+import org.labkey.api.data.SimpleFilter;
 import org.labkey.api.data.SqlSelector;
+import org.labkey.api.data.Table;
 import org.labkey.api.data.TableInfo;
 import org.labkey.api.data.TableSelector;
 import org.labkey.api.data.dialect.SqlDialect;
@@ -45,15 +50,19 @@ import org.labkey.api.query.ExprColumn;
 import org.labkey.api.query.FieldKey;
 import org.labkey.api.query.InvalidKeyException;
 import org.labkey.api.query.QueryForeignKey;
+import org.labkey.api.query.QueryService;
 import org.labkey.api.query.QueryUpdateService;
 import org.labkey.api.query.QueryUpdateServiceException;
 import org.labkey.api.security.User;
 import org.labkey.api.security.UserPrincipal;
+import org.labkey.api.security.permissions.AbstractContainerScopingTest;
 import org.labkey.api.security.permissions.DeletePermission;
 import org.labkey.api.security.permissions.Permission;
 import org.labkey.api.security.permissions.ReadPermission;
+import org.labkey.api.sql.LabKeySql;
 import org.labkey.api.targetedms.TargetedMSService;
 import org.labkey.api.util.ContainerContext;
+import org.labkey.api.util.GUID;
 import org.labkey.api.util.HtmlString;
 import org.labkey.api.util.PageFlowUtil;
 import org.labkey.api.util.Pair;
@@ -65,7 +74,10 @@ import org.labkey.targetedms.TargetedMSRun;
 import org.labkey.targetedms.TargetedMSSchema;
 import org.labkey.targetedms.data.LazyForeignKey;
 import org.labkey.targetedms.datasource.MsDataSourceUtil;
+import org.labkey.targetedms.model.InstrumentNickname;
 import org.labkey.targetedms.parser.DataSettings;
+import org.labkey.targetedms.parser.Instrument;
+import org.labkey.targetedms.parser.Replicate;
 import org.labkey.targetedms.parser.SampleFile;
 
 import java.sql.SQLException;
@@ -118,40 +130,7 @@ public class SampleFileTable extends TargetedMSTable
         ExprColumn excludedColumn = new ExprColumn(this, "Excluded", excludedSQL, JdbcType.BOOLEAN);
         addColumn(excludedColumn);
 
-        SQLFragment nicknameSql = new SQLFragment("COALESCE(");
-
-        // Find a nickname if we have one
-        SQLFragment nicknameToLimitSql = new SQLFragment("SELECT Nickname FROM (SELECT Nickname, CASE WHEN Container = ? THEN 3 WHEN Container = ? THEN 2 ELSE 1 END AS ContainerSort FROM \n");
-        nicknameToLimitSql.append("(SELECT i.* FROM ");
-        nicknameSql.add(ContainerManager.getSharedContainer());
-        nicknameSql.add(schema.getContainer().getProject());
-        nicknameToLimitSql.append(TargetedMSManager.getTableInfoInstrument(), "i");
-        nicknameToLimitSql.append(" WHERE i.Id = ");
-        nicknameToLimitSql.append(ExprColumn.STR_TABLE_ALIAS).append(".InstrumentId) i LEFT OUTER JOIN ");
-        nicknameToLimitSql.append(schema.getTableOrThrow(TargetedMSSchema.TABLE_INSTRUMENT_NICKNAME, ContainerFilter.Type.CurrentPlusProjectAndShared.create(schema)), "f");
-        nicknameToLimitSql.append(" ON (f.SerialNumber = ");
-        nicknameToLimitSql.append(ExprColumn.STR_TABLE_ALIAS).append(".InstrumentSerialNumber");
-        nicknameToLimitSql.append(" OR (f.SerialNumber IS NULL AND ");
-        nicknameToLimitSql.append(ExprColumn.STR_TABLE_ALIAS).append(".InstrumentSerialNumber");
-        nicknameToLimitSql.append(" IS NULL)) AND (f.Model = i.Model OR (f.Model IS NULL AND i.Model IS NULL))) x ORDER BY ContainerSort\n");
-
-        getSqlDialect().limitRows(nicknameToLimitSql, 1);
-
-        nicknameSql.append("(");
-        nicknameSql.append(nicknameToLimitSql);
-        nicknameSql.append("),\n");
-
-        // Alternatively, use the default name for the instrument (model - serial number)
-        nicknameSql.append("(SELECT COALESCE(");
-        nicknameSql.append(getSqlDialect().concatenate("x.Model", "' - '", ExprColumn.STR_TABLE_ALIAS + ".InstrumentSerialNumber"));
-        nicknameSql.append(", ").append(ExprColumn.STR_TABLE_ALIAS).append(".InstrumentSerialNumber, x.Model)");
-        nicknameSql.append(" FROM (SELECT Model FROM ");
-        nicknameSql.append(TargetedMSManager.getTableInfoInstrument(), "i");
-        nicknameSql.append(" WHERE i.Id = ");
-        nicknameSql.append(ExprColumn.STR_TABLE_ALIAS).append(".InstrumentId) x)");
-        nicknameSql.append(") ");
-        ExprColumn nicknameCol = new ExprColumn(this, "InstrumentNickname", nicknameSql, JdbcType.VARCHAR, getColumn("InstrumentSerialNumber"), getColumn("InstrumentId"));
-        addColumn(nicknameCol);
+        addColumn(new InstrumentNicknameColumn(this, schema));
 
         // Special handling for a sample identifier annotation. Inject it even if this folder doesn't have it configured
 
@@ -262,6 +241,77 @@ public class SampleFileTable extends TargetedMSTable
 
         DetailsURL instrumentURL = new DetailsURL(new ActionURL(TargetedMSController.ShowInstrumentAction.class, getContainer()), Collections.singletonMap("name", "InstrumentNickname"));
         getMutableColumnOrThrow("InstrumentNickname").setURL(instrumentURL);
+    }
+
+    /**
+     * The closest nickname in scope (folder, then project, then /Shared), falling back to "model - serial number".
+     * Uses joins instead of correlated subqueries, which Postgres won't push below a GROUP BY and which inflate its cost
+     * estimates enough to make it choose full scans for unrelated joins.
+     */
+    private static class InstrumentNicknameColumn extends ExprColumn
+    {
+        private static final String NAME = "InstrumentNickname";
+        private static final String INSTRUMENT_ALIAS = "'''~~INSTRUMENT~~'''";
+        private static final String NICKNAME_ALIAS = "'''~~NICKNAME~~'''";
+
+        private final TargetedMSSchema _schema;
+
+        private InstrumentNicknameColumn(SampleFileTable parent, TargetedMSSchema schema)
+        {
+            super(parent, NAME, SQLFragment.unsafe("COALESCE(" + NICKNAME_ALIAS + ".Nickname, " +
+                            INSTRUMENT_ALIAS + ".Model || ' - ' || " + STR_TABLE_ALIAS + ".InstrumentSerialNumber, " +
+                            "CASE WHEN " + INSTRUMENT_ALIAS + ".Id IS NOT NULL THEN " + STR_TABLE_ALIAS + ".InstrumentSerialNumber END, " +
+                            INSTRUMENT_ALIAS + ".Model)"),
+                    JdbcType.VARCHAR, parent.getColumn("InstrumentSerialNumber"), parent.getColumn("InstrumentId"));
+            _schema = schema;
+        }
+
+        private String getInstrumentAlias(String parentAlias)
+        {
+            return LookupColumn.getTableAlias(parentAlias, "nicknameinstrument", getSqlDialect());
+        }
+
+        private String getNicknameAlias(String parentAlias)
+        {
+            return LookupColumn.getTableAlias(parentAlias, "nickname", getSqlDialect());
+        }
+
+        private SQLFragment replaceAliases(SQLFragment sql, String parentAlias)
+        {
+            SQLFragment result = new SQLFragment(sql);
+            result.setSqlUnsafe(sql.getRawSQL()
+                    .replace(STR_TABLE_ALIAS, parentAlias)
+                    .replace(INSTRUMENT_ALIAS, getInstrumentAlias(parentAlias))
+                    .replace(NICKNAME_ALIAS, getNicknameAlias(parentAlias)));
+            return result;
+        }
+
+        @Override
+        public SQLFragment getValueSql(String tableAlias)
+        {
+            return STR_TABLE_ALIAS.equals(tableAlias) ? super.getValueSql(tableAlias) : replaceAliases(_sql, tableAlias);
+        }
+
+        @Override
+        public void declareJoins(String parentAlias, Map<String, SQLFragment> map)
+        {
+            super.declareJoins(parentAlias, map);
+
+            // The nickname join references the instrument join, so it must be added second
+            map.computeIfAbsent(getInstrumentAlias(parentAlias), _ -> replaceAliases(SQLFragment.unsafe("\n\tLEFT OUTER JOIN ")
+                    .append(TargetedMSManager.getTableInfoInstrument())
+                    .unsafeAppend(" " + INSTRUMENT_ALIAS + " ON " + INSTRUMENT_ALIAS + ".Id = " + STR_TABLE_ALIAS + ".InstrumentId"), parentAlias));
+
+            map.computeIfAbsent(getNicknameAlias(parentAlias), _ -> replaceAliases(SQLFragment.unsafe("\n\tLEFT OUTER JOIN (SELECT DISTINCT ON (f.SerialNumber, f.Model) f.SerialNumber, f.Model, f.Nickname FROM ")
+                    .append(_schema.getTableOrThrow(TargetedMSSchema.TABLE_INSTRUMENT_NICKNAME, ContainerFilter.Type.CurrentPlusProjectAndShared.create(_schema)), "f")
+                    .unsafeAppend(" ORDER BY f.SerialNumber, f.Model, CASE WHEN f.Container = ? THEN 3 WHEN f.Container = ? THEN 2 ELSE 1 END) ",
+                            ContainerManager.getSharedContainer(), _schema.getContainer().getProject())
+                    .unsafeAppend(NICKNAME_ALIAS + " ON " + INSTRUMENT_ALIAS + ".Id IS NOT NULL" +
+                            " AND (" + NICKNAME_ALIAS + ".SerialNumber = " + STR_TABLE_ALIAS + ".InstrumentSerialNumber" +
+                            " OR (" + NICKNAME_ALIAS + ".SerialNumber IS NULL AND " + STR_TABLE_ALIAS + ".InstrumentSerialNumber IS NULL))" +
+                            " AND (" + NICKNAME_ALIAS + ".Model = " + INSTRUMENT_ALIAS + ".Model" +
+                            " OR (" + NICKNAME_ALIAS + ".Model IS NULL AND " + INSTRUMENT_ALIAS + ".Model IS NULL))"), parentAlias));
+        }
     }
 
     @Override
@@ -442,6 +492,144 @@ public class SampleFileTable extends TargetedMSTable
         public boolean isSortable()
         {
             return false;
+        }
+    }
+
+    public static class TestCase extends AbstractContainerScopingTest
+    {
+        private static final String FOLDER_NICKNAME = "Folder nickname";
+        private static final String PROJECT_NICKNAME = "Project nickname";
+        private static final String SHARED_NICKNAME = "Shared nickname";
+
+        // Nicknames in /Shared affect the whole server, so make sure they can't match real instruments
+        private final String _model = "Model " + GUID.makeGUID();
+        private final String _serial = "Serial " + GUID.makeGUID();
+
+        /** @param sampleName identifies the sample file. The other values are what to expect when viewed from each container */
+        private record Case(String sampleName, String fromFolder, String fromProject) {}
+
+        @Test
+        public void testInstrumentNickname()
+        {
+            Container project = createProject("NicknameProject");
+            Container folder = createChildContainer(project, "NicknameFolder");
+            Container shared = ContainerManager.getSharedContainer();
+
+            // Never committed, so there's nothing to clean up
+            try (DbScope.Transaction _ = TargetedMSManager.getSchema().getScope().ensureTransaction())
+            {
+                TargetedMSRun run = new TargetedMSRun();
+                run.setContainer(folder);
+                run = Table.insert(getAdmin(), TargetedMSManager.getTableInfoRuns(), run);
+
+                Replicate replicate = new Replicate();
+                replicate.setRunId(run.getId());
+                replicate.setName("Replicate");
+                replicate = Table.insert(getAdmin(), TargetedMSManager.getTableInfoReplicate(), replicate);
+
+                long instrument = insertInstrument(run, _model);
+                long noModelInstrument = insertInstrument(run, null);
+
+                insertNickname(shared, "all", _model, SHARED_NICKNAME);
+                insertNickname(project, "all", _model, PROJECT_NICKNAME);
+                insertNickname(folder, "all", _model, FOLDER_NICKNAME);
+                insertNickname(shared, "projectAndShared", _model, SHARED_NICKNAME);
+                insertNickname(project, "projectAndShared", _model, PROJECT_NICKNAME);
+                insertNickname(shared, "sharedOnly", _model, SHARED_NICKNAME);
+                insertNickname(folder, null, _model, FOLDER_NICKNAME);
+                insertNickname(project, "noModel", null, PROJECT_NICKNAME);
+                insertNickname(project, "noInstrument", null, PROJECT_NICKNAME);
+                // Duplicates in the same container must not duplicate the sample file
+                insertNickname(project, "duplicate", _model, PROJECT_NICKNAME);
+                insertNickname(project, "duplicate", _model, PROJECT_NICKNAME);
+
+                for (String serial : List.of("all", "projectAndShared", "sharedOnly", "duplicate", "noNickname"))
+                    insertSampleFile(replicate, serial, instrument, serial);
+                insertSampleFile(replicate, "noSerial", instrument, null);
+                insertSampleFile(replicate, "noModel", noModelInstrument, "noModel");
+                insertSampleFile(replicate, "noModelOrNickname", noModelInstrument, "noModelOrNickname");
+                insertSampleFile(replicate, "noInstrument", null, "noInstrument");
+
+                List<Case> cases = List.of(
+                        new Case("all", FOLDER_NICKNAME, PROJECT_NICKNAME),
+                        new Case("projectAndShared", PROJECT_NICKNAME, PROJECT_NICKNAME),
+                        new Case("sharedOnly", SHARED_NICKNAME, SHARED_NICKNAME),
+                        new Case("duplicate", PROJECT_NICKNAME, PROJECT_NICKNAME),
+                        new Case("noNickname", _model + " - " + serial("noNickname"), _model + " - " + serial("noNickname")),
+                        new Case("noSerial", FOLDER_NICKNAME, _model),
+                        new Case("noModel", PROJECT_NICKNAME, PROJECT_NICKNAME),
+                        new Case("noModelOrNickname", serial("noModelOrNickname"), serial("noModelOrNickname")),
+                        new Case("noInstrument", null, null));
+
+                Map<String, String> fromFolder = new HashMap<>();
+                Map<String, String> fromProject = new HashMap<>();
+                cases.forEach(c -> {
+                    fromFolder.put(c.sampleName(), c.fromFolder());
+                    fromProject.put(c.sampleName(), c.fromProject());
+                });
+                verifyNicknames(folder, run, fromFolder);
+                verifyNicknames(project, run, fromProject);
+            }
+        }
+
+        private void verifyNicknames(Container viewedFrom, TargetedMSRun run, Map<String, String> expected)
+        {
+            TargetedMSSchema schema = new TargetedMSSchema(getAdmin(), viewedFrom);
+            TableInfo table = schema.getTableOrThrow(TargetedMSSchema.TABLE_SAMPLE_FILE, ContainerFilter.Type.AllFolders.create(schema));
+            SimpleFilter runFilter = new SimpleFilter(FieldKey.fromParts("RunId"), run.getId());
+            Set<String> columns = Set.of("SampleName", InstrumentNicknameColumn.NAME);
+
+            Map<String, String> actual = new HashMap<>();
+            Collection<Map<String, Object>> rows = new TableSelector(table, columns, runFilter, null).getMapCollection();
+            rows.forEach(row -> actual.put((String) row.get("SampleName"), (String) row.get(InstrumentNicknameColumn.NAME)));
+            assertEquals("Wrong nicknames from " + viewedFrom.getPath(), expected, actual);
+            assertEquals("Duplicate rows from " + viewedFrom.getPath(), expected.size(), rows.size());
+
+            // Filter and aggregate through LabKey SQL, like the instrument utilization queries
+            for (String nickname : new HashSet<>(expected.values()))
+            {
+                if (nickname == null)
+                    continue;
+                String sql = "SELECT N FROM (SELECT InstrumentNickname, COUNT(*) AS N FROM SampleFile[ContainerFilter='AllFolders'] WHERE RunId = " + run.getId() +
+                        " GROUP BY InstrumentNickname) X WHERE InstrumentNickname = " + LabKeySql.quoteString(nickname);
+                assertEquals("Wrong count for " + nickname + " from " + viewedFrom.getPath(),
+                        Integer.valueOf(Collections.frequency(expected.values(), nickname)),
+                        QueryService.get().getSelectBuilder(schema, sql).buildSqlSelector().getObject(Integer.class));
+            }
+        }
+
+        private String serial(@Nullable String suffix)
+        {
+            return suffix == null ? null : _serial + suffix;
+        }
+
+        private long insertInstrument(TargetedMSRun run, @Nullable String model)
+        {
+            Instrument instrument = new Instrument();
+            instrument.setRunId(run.getId());
+            instrument.setModel(model);
+            return Table.insert(getAdmin(), TargetedMSManager.getTableInfoInstrument(), instrument).getId();
+        }
+
+        private void insertNickname(Container c, @Nullable String serial, @Nullable String model, String nickname)
+        {
+            InstrumentNickname name = new InstrumentNickname();
+            name.setContainer(c);
+            name.setSerialNumber(serial(serial));
+            name.setModel(model);
+            name.setNickname(nickname);
+            Table.insert(getAdmin(), TargetedMSManager.getTableInfoInstrumentNickname(), name);
+        }
+
+        private void insertSampleFile(Replicate replicate, String sampleName, @Nullable Long instrumentId, @Nullable String serial)
+        {
+            SampleFile file = new SampleFile();
+            file.setReplicateId(replicate.getId());
+            file.setSampleName(sampleName);
+            file.setFilePath(sampleName + ".raw");
+            file.setInstrumentId(instrumentId);
+            file.setInstrumentSerialNumber(serial(serial));
+            Table.insert(getAdmin(), TargetedMSManager.getTableInfoSampleFile(), file);
         }
     }
 }

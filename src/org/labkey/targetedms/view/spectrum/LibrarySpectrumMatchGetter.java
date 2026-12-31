@@ -21,6 +21,7 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.labkey.api.cache.BlockingCache;
 import org.labkey.api.cache.CacheManager;
+import org.labkey.api.cache.Throttle;
 import org.labkey.api.collections.LongHashMap;
 import org.labkey.api.data.Container;
 import org.labkey.api.security.User;
@@ -76,6 +77,11 @@ public class LibrarySpectrumMatchGetter
     // asked to log in instead.
     private static final long GUEST_SPECTRUM_LIBRARY_SIZE_LIMIT = 500L * 1024 * 1024; // 500 MB
 
+    private record LibrarySizeFailure(Path path, String reason) {}
+
+    private static final Throttle<LibrarySizeFailure> SIZE_FAILURE_THROTTLE = new Throttle<>(LibrarySizeFailure.class, "spectrum library size warnings", 1000, CacheManager.DAY,
+            failure -> LOG.warn("Could not determine size of spectrum library file {} ({})", failure.path(), failure.reason()));
+
     /**
      * Returns true if library spectra should NOT be shown to the given user for the given run,
      * i.e. the user is a guest and the run references a supported spectrum library file that is at
@@ -114,9 +120,9 @@ public class LibrarySpectrumMatchGetter
         catch (IOException e)
         {
             // The file is missing or unreadable; the downstream library read would fail too.
-            // Log a single WARN line and keep the stack trace at DEBUG so frequent hits do not flood the primary log.
-            LOG.warn("Could not determine size of spectrum library file " + libPath + " (" + e.getClass().getSimpleName() + ")");
-            LOG.debug("Could not determine size of spectrum library file " + libPath, e);
+            // Bots can hit this several times per second, so throttle the WARN per file and keep the stack trace at DEBUG.
+            SIZE_FAILURE_THROTTLE.execute(new LibrarySizeFailure(libPath, e.getClass().getSimpleName()));
+            LOG.debug("Could not determine size of spectrum library file {}", libPath, e);
             return false;
         }
     }

@@ -167,6 +167,8 @@ public class TargetedMSInstrumentNicknameTest extends TargetedMSTest
         assertElementNotPresent(qExactiveWithSerialLinkLocator);
 
         clickAndWait(nickname1LinkLocator);
+        // The replicate names and file paths checked below are on the "All Replicates" tab, which loads on demand
+        new InstrumentUtilizationWebPart(getDriver()).showSamples();
         // We should see both model/serial numbers on the same page
         assertTextPresent(Q_EXACTIVE, 4);  // Twice on the page itself, twice in hidden form elements
         assertTextPresent(Q_EXACTIVE_SERIAL_ONLY, 2); // Once on the page itself, once in hidden form elements
@@ -185,6 +187,7 @@ public class TargetedMSInstrumentNicknameTest extends TargetedMSTest
         setFormElement(Locator.input("name"), NICKNAME_2);
         clickButton("Save");
 
+        new InstrumentUtilizationWebPart(getDriver()).showSamples();
         assertTextPresent(Q_EXACTIVE_SERIAL_ONLY, 2);  // Once visible on the page, once in a hidden form element
         assertTextPresent(REPLICATE_NAME_WITH_SERIAL, FILE_PATH_WITH_SERIAL);
 

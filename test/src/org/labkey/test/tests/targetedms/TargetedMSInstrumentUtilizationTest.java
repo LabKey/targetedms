@@ -26,9 +26,12 @@ import org.labkey.remoteapi.query.SelectRowsCommand;
 import org.labkey.remoteapi.query.SelectRowsResponse;
 import org.labkey.test.BaseWebDriverTest;
 import org.labkey.test.Locator;
+import org.labkey.test.SortDirection;
 import org.labkey.test.WebTestHelper;
+import org.labkey.test.components.html.BootstrapMenu;
 import org.labkey.test.components.targetedms.InstrumentUtilizationWebPart;
 import org.labkey.test.util.DataRegionTable;
+import org.openqa.selenium.WebElement;
 
 import java.io.IOException;
 import java.util.List;
@@ -49,6 +52,7 @@ import static org.junit.Assert.assertTrue;
 public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
 {
     private static final String QC_SUBFOLDER = "QC Subfolder";
+    private static final Locator CALENDAR_DAY = Locator.tagWithClassContaining("div", "day-content");
 
     private String _instrumentName;
 
@@ -96,6 +100,30 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         verifyCalendarTab(utilization);
         verifyRunsGrids(utilization, expectedCrossFolderFileCount);
         verifyDrillIntoSamples(utilization);
+        verifyTabSurvivesReload();
+    }
+
+    /** Runs after a drill-in, so the URL still asks for the Samples tab and the user's own choice has to win. */
+    private void verifyTabSurvivesReload()
+    {
+        log("Verifying the selected tab is restored after reloading the page");
+        new InstrumentUtilizationWebPart(getDriver()).showByDay();
+        refresh();
+        InstrumentUtilizationWebPart utilization = new InstrumentUtilizationWebPart(getDriver());
+        waitFor(utilization::isByDayVisible, "By Day tab should still be selected after a reload", 5000);
+        assertTrue("By Day grid should load after a reload", utilization.getByDayTable().getDataRowCount() > 0);
+        assertFalse("Only the restored tab should load after a reload", utilization.isGridLoaded(InstrumentUtilizationWebPart.SAMPLE_FILE_REGION));
+
+        log("Verifying the selected tab is kept when sorting the Summary by Folder grid reloads the page");
+        new DataRegionTable("FolderSummary", getDriver()).setSort("ReplicateCount", SortDirection.DESC);
+        utilization = new InstrumentUtilizationWebPart(getDriver());
+        waitFor(utilization::isByDayVisible, "By Day tab should still be selected after sorting another grid", 5000);
+
+        utilization.showCalendar();
+        refresh();
+        utilization = new InstrumentUtilizationWebPart(getDriver());
+        waitFor(utilization::isCalendarVisible, "Calendar tab should still be selected after a reload", 5000);
+        waitForElement(CALENDAR_DAY);
     }
 
     /**
@@ -112,8 +140,13 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         assertTrue("Samples tab should open when a day's count is clicked", utilization.isSamplesVisible());
         assertTrue("A day drill-in should apply a single-day AcquiredTime filter",
                 getDriver().getCurrentUrl().contains("dateeq"));
+        assertElementNotPresent("Calendar should not load until its tab is selected", CALENDAR_DAY);
         // A single day fits on one grid page, so this can be exact
         waitForSamplesRowCount(dayReplicates);
+
+        log("Verifying the calendar still loads when it isn't the initial tab");
+        utilization.showCalendar();
+        waitForElement(CALENDAR_DAY);
 
         log("Drilling into the Samples tab from a Summary by Month count link");
         DataRegionTable byMonth = utilization.getByMonthTable();
@@ -140,9 +173,12 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         assertTrue("The Utilization Calendar tab should be active by default", utilization.isCalendarVisible());
 
         // Wait for the async selectRows call to populate the calendar with day cells
-        waitForElement(Locator.tagWithClassContaining("div", "day-content"));
+        waitForElement(CALENDAR_DAY);
         assertEquals("Calendar should default to a four-month view",
                 "4 months", getSelectedOptionText(Locator.id("utilizationMonthNumberSelect")));
+
+        for (String region : List.of(InstrumentUtilizationWebPart.BY_DAY_REGION, InstrumentUtilizationWebPart.BY_MONTH_REGION, InstrumentUtilizationWebPart.SAMPLE_FILE_REGION))
+            assertFalse(region + " grid should not load until its tab is selected", utilization.isGridLoaded(region));
     }
 
     private void verifyRunsGrids(InstrumentUtilizationWebPart utilization, int expectedCrossFolderFileCount)
@@ -151,6 +187,8 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         utilization.showByDay();
         assertTrue("By Day grid should be visible after selecting its tab", utilization.isByDayVisible());
         assertFalse("Calendar should be hidden when the By Day tab is active", utilization.isCalendarVisible());
+
+        waitForElement(Locator.id("utilizationGridStatus").withText("Summary by Day loaded"));
 
         DataRegionTable byDay = utilization.getByDayTable();
         assertTrue("By Day grid is missing expected columns",
@@ -170,6 +208,9 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         assertEquals("By Month grid should sum to the same cross-folder file total",
                 expectedCrossFolderFileCount, utilization.getTotalFiles(byMonth));
 
+        verifyMenuNotClipped(byMonth.getViewsMenu());
+        verifyMenuNotClipped(new BootstrapMenu(Locator.css("#utilizationByMonthGrid th.dropdown").findElement(getDriver()), getDriver()));
+
         log("Selecting the Samples tab and verifying the full sample-file listing aggregates across folders");
         utilization.showSamples();
         assertTrue("Samples grid should be visible after selecting its tab", utilization.isSamplesVisible());
@@ -185,6 +226,20 @@ public class TargetedMSInstrumentUtilizationTest extends TargetedMSTest
         utilization.showCalendar();
         assertTrue("Calendar should be visible after selecting its tab", utilization.isCalendarVisible());
         assertFalse("Samples grid should be hidden when the calendar tab is active", utilization.isSamplesVisible());
+    }
+
+    /** The grids scroll horizontally within their tabs, which can cut off menus that extend below a short grid */
+    private void verifyMenuNotClipped(BootstrapMenu menu)
+    {
+        menu.expand();
+        WebElement lastItem = menu.findVisibleMenuItems().stream().filter(WebElement::isDisplayed).toList().getLast();
+        // Scroll only the window: scrolling to the item itself would also scroll the grid and hide the problem
+        waitFor(() -> executeScript("""
+                window.scrollBy(0, arguments[0].getBoundingClientRect().top - window.innerHeight / 2);
+                const rect = arguments[0].getBoundingClientRect();
+                return arguments[0].contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2));
+                """, Boolean.class, lastItem), () -> "Last menu item should be visible: " + lastItem.getText(), 5000);
+        menu.collapse();
     }
 
     /** @return the default nickname (model - serial number) for the instrument that acquired the imported data */

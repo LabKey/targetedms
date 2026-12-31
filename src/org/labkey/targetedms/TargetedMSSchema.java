@@ -118,6 +118,7 @@ import org.labkey.targetedms.query.RepresentativeStateDisplayColumn;
 import org.labkey.targetedms.query.SampleFileTable;
 import org.labkey.targetedms.query.SimpleTargetedMSTable;
 import org.labkey.targetedms.query.SkylineAuditTable;
+import org.labkey.targetedms.query.SkylineListSchema;
 import org.labkey.targetedms.query.TargetedMSCrosstabView;
 import org.labkey.targetedms.query.TargetedMSForeignKey;
 import org.labkey.targetedms.query.TargetedMSQueryView;
@@ -301,6 +302,7 @@ public class TargetedMSSchema extends UserSchema
 
     private final ExpSchema _expSchema;
     private Map<String, List<AnnotatedTargetedMSTable.AnnotationSettingForTyping>> _annotations;
+    private SkylineListSchema _skylineListSchema;
 
     // Cache this info at the schema level to make it easy to reuse
     private Boolean _hasSmallMolecules;
@@ -765,6 +767,17 @@ public class TargetedMSSchema extends UserSchema
 
         List<AnnotatedTargetedMSTable.AnnotationSettingForTyping> result = _annotations.get(annotationTarget);
         return result == null ? Collections.emptyList() : Collections.unmodifiableList(result);
+    }
+
+    /** Shared so that all annotation lookups reuse its cached list definitions */
+    @NotNull
+    public SkylineListSchema getSkylineListSchema()
+    {
+        if (_skylineListSchema == null)
+        {
+            _skylineListSchema = new SkylineListSchema(getUser(), getContainer());
+        }
+        return _skylineListSchema;
     }
 
     public ExpRunTable getTargetedMSRunsTable(ContainerFilter cf)

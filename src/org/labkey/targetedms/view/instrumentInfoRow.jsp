@@ -27,7 +27,7 @@
     <div class="col-md-5">
         <% me.include(bean.getInfoView(), out); %>
     </div>
-    <div class="col-md-7" style="max-width: 100%; overflow-x: auto;">
+    <div class="col-md-7">
         <% me.include(bean.getSummaryView(), out); %>
     </div>
 </div>

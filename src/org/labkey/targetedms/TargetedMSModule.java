@@ -81,6 +81,7 @@ import org.labkey.targetedms.passport.PassportController;
 import org.labkey.targetedms.pipeline.TargetedMSPipelineProvider;
 import org.labkey.targetedms.query.CrossLinkedPeptideDisplayColumn;
 import org.labkey.targetedms.query.PrecursorManager;
+import org.labkey.targetedms.query.SampleFileTable;
 import org.labkey.targetedms.query.SkylineListSchema;
 import org.labkey.targetedms.search.ModificationSearchWebPart;
 import org.labkey.targetedms.search.ProteinSearchWebPart;
@@ -715,6 +716,7 @@ public class TargetedMSModule extends SpringModule implements ProteomicsModule
     {
         return Set.of(
             MsDataSourceUtil.TestCase.class,
+            SampleFileTable.TestCase.class,
             SkylineAuditLogManager.TestCase.class,
             TargetedMSContainerScopingTest.class
         );
