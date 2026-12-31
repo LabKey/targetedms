@@ -132,13 +132,14 @@ public class ChromatogramsDataRegion extends DataRegion
         StringBuilder script = new StringBuilder("\n")
             .append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots = function() {\n")
             .append("  const svgInfos = ").append(_svgs.toString()).append(";\n")
+            .append(getVegaLegendScript())
             .append("  for (let i = 0; i < svgInfos.length; i++) {\n")
             .append("    let svgInfo = svgInfos[i];\n")
             .append("    LABKEY.targetedms.SVGChart.requestAndRenderSVG(svgInfo.url, document.getElementById(svgInfo.mainId), ")
             .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")"))
             .append(", document.getElementById(svgInfo.labelId));\n")
             // SPIKE: draw the Vega-Lite copy next to the JFreeChart one
-            .append("    if (svgInfo.vegaId) LABKEY.targetedms.VegaChromatogram.render(svgInfo.url, document.getElementById(svgInfo.vegaId));\n")
+            .append("    if (svgInfo.vegaId) LABKEY.targetedms.VegaChromatogram.render(svgInfo.url, document.getElementById(svgInfo.vegaId), vegaLegend);\n")
             .append("  }\n")
             .append("};\n").append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots();\n");
 
@@ -154,6 +155,21 @@ public class ChromatogramsDataRegion extends DataRegion
         SCRIPT(
             JavaScriptFragment.unsafe(script.toString())
         ).appendTo(out);
+    }
+
+    // SPIKE: the Vega-Lite charts get their own shared legend below the JFreeChart one
+    private String getVegaLegendScript()
+    {
+        if (_legendElementId == null || !isVegaCompare())
+            return "  const vegaLegend = null;\n";
+
+        String vegaLegendId = PageFlowUtil.jsString(_legendElementId + "-vega");
+        return "  let vegaLegend = document.getElementById(" + vegaLegendId + ");\n" +
+                "  if (!vegaLegend) {\n" +
+                "    vegaLegend = document.createElement('div');\n" +
+                "    vegaLegend.id = " + vegaLegendId + ";\n" +
+                "    document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ").after(vegaLegend);\n" +
+                "  }\n";
     }
 
     @Override

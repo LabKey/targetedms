@@ -13,7 +13,11 @@ LABKEY.targetedms.VegaChromatogram = {
     // Per-element chart state, so a redraw can release the previous view
     charts: new WeakMap(),
 
-    render: function (chartUrl, targetElement) {
+    // Per-legend-element state: its charts and the selected series
+    sharedLegends: new WeakMap(),
+
+    // Charts that get the same legendElement share one legend there, and have none of their own
+    render: function (chartUrl, targetElement, legendElement) {
         if (!targetElement)
             return;
         const me = this;
@@ -22,7 +26,7 @@ LABKEY.targetedms.VegaChromatogram = {
         targetElement.innerText = 'Loading...';
         targetElement.classList.add('exportable-plot');
 
-        const state = { disposed: false };
+        const state = { disposed: false, legendElement: legendElement };
         me.charts.set(targetElement, state);
 
         // Fetch and draw only when the chart is close to the visible area
@@ -43,6 +47,9 @@ LABKEY.targetedms.VegaChromatogram = {
         state.observer.disconnect();
         if (state.view)
             state.view.finalize();
+        const shared = this.sharedLegends.get(state.legendElement);
+        if (shared)
+            shared.charts.delete(targetElement);
         this.charts.delete(targetElement);
     },
 
@@ -58,7 +65,7 @@ LABKEY.targetedms.VegaChromatogram = {
 
         const t0 = performance.now();
         LABKEY.Ajax.request({
-            url: chartUrl + '&format=vega',
+            url: chartUrl + '&format=vega' + (state.legendElement ? '&legend=false' : ''),
             failure: fail,
             success: function (xhr) {
                 if (state.disposed)
@@ -88,6 +95,8 @@ LABKEY.targetedms.VegaChromatogram = {
                             return;
                         me.timings.push({ fetchMs: t1 - t0, compileMs: t2 - t1, renderMs: performance.now() - t2, points: points, renderer: renderer });
                         me.addHover(host, plot, state.view, data);
+                        if (state.legendElement)
+                            me.addToSharedLegend(state.legendElement, targetElement, state.view, me.allSeries(data.panels));
                         me.addExportIcons(targetElement, data, width, height);
                     }).catch(fail);
                 }
@@ -99,12 +108,65 @@ LABKEY.targetedms.VegaChromatogram = {
         });
     },
 
+    addToSharedLegend: function (legendElement, targetElement, view, series) {
+        if (!this.sharedLegends.has(legendElement))
+            this.sharedLegends.set(legendElement, { charts: new Map(), selected: null });
+        const shared = this.sharedLegends.get(legendElement);
+        shared.charts.set(targetElement, { view: view, series: series });
+
+        // A chart can lack some series, so combine them, and start with the longest list
+        const colors = new Map();
+        Array.from(shared.charts.values())
+                .sort(function (a, b) { return b.series.length - a.series.length; })
+                .forEach(function (chart) {
+                    chart.series.forEach(function (s) {
+                        if (!colors.has(s.key))
+                            colors.set(s.key, s.color);
+                    });
+                });
+        if (!colors.has(shared.selected))
+            shared.selected = null;
+
+        const cells = [];
+        const update = function () {
+            cells.forEach(function (cell) { cell.style.opacity = !shared.selected || cell.dataset.series === shared.selected ? 1 : 0.35; });
+            shared.charts.forEach(function (chart) { chart.view.signal('legendSel_s_legend', shared.selected).runAsync(); });
+        };
+
+        const table = document.createElement('table');
+        table.align = 'center';
+        let row;
+        colors.forEach(function (color, key) {
+            if (cells.length % 3 === 0)
+                row = table.insertRow();
+            const cell = row.insertCell();
+            cell.style.cssText = 'white-space: nowrap; padding: 0 10px; cursor: pointer';
+            cell.dataset.series = key;
+            const swatch = document.createElement('span');
+            swatch.style.color = color;
+            swatch.textContent = '\u2588 \u00a0';
+            cell.append(swatch, key);
+            // A second click on the same entry clears the selection
+            cell.addEventListener('click', function () {
+                shared.selected = shared.selected === key ? null : key;
+                update();
+            });
+            cells.push(cell);
+        });
+        legendElement.replaceChildren(table);
+        update();
+    },
+
     parseChart: function (data, width, height, forExport) {
         const me = this;
         const spec = vegaLite.compile(me.buildSpec(data, width, height, forExport)).spec;
         const panels = me.visiblePanels(data);
         // Vega legends can only align entries in columns, so draw our own with packed rows
         delete spec.legends;
+        if (data.legend === false) {
+            // Only the shared legend sets the selection, so ignore clicks on the plot
+            delete spec.signals.find(function (s) { return s.name === 'legendSel_s_legend'; }).on;
+        }
         if (panels.length && data.legend !== false) {
             const legend = me.legendMarks(me.legendLayout(me.allSeries(panels), me.legendBoxWidth(panels, width)));
             (panels.length > 1 ? spec.marks[panels.length - 1] : spec).marks.push(legend);
