@@ -3,13 +3,12 @@
  *
  * Licensed under the Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0
  */
-// SPIKE: Vega-Lite chromatogram drawn next to the JFreeChart one for comparison
+// Draws chromatograms in the browser with Vega-Lite
 if (!LABKEY.targetedms) {
     LABKEY.targetedms = {};
 }
 
 LABKEY.targetedms.VegaChromatogram = {
-    timings: [],
     // Per-element chart state, so a redraw can release the previous view
     charts: new WeakMap(),
 
@@ -17,7 +16,8 @@ LABKEY.targetedms.VegaChromatogram = {
     sharedLegends: new WeakMap(),
 
     // Charts that get the same legendElement share one legend there, and have none of their own
-    render: function (chartUrl, targetElement, legendElement) {
+    // hideLabels: leave out the title and the x-axis label, but keep them in exports
+    render: function (chartUrl, targetElement, legendElement, hideLabels) {
         if (!targetElement)
             return;
         const me = this;
@@ -26,7 +26,7 @@ LABKEY.targetedms.VegaChromatogram = {
         targetElement.innerText = 'Loading...';
         targetElement.classList.add('exportable-plot');
 
-        const state = { disposed: false, legendElement: legendElement };
+        const state = { disposed: false, legendElement: legendElement, hideLabels: hideLabels };
         me.charts.set(targetElement, state);
 
         // Fetch and draw only when the chart is close to the visible area
@@ -63,7 +63,6 @@ LABKEY.targetedms.VegaChromatogram = {
                 targetElement.innerText = 'Failed to load';
         };
 
-        const t0 = performance.now();
         LABKEY.Ajax.request({
             url: chartUrl + '&format=vega' + (state.legendElement ? '&legend=false' : ''),
             failure: fail,
@@ -71,18 +70,16 @@ LABKEY.targetedms.VegaChromatogram = {
                 if (state.disposed)
                     return;
                 try {
-                    const t1 = performance.now();
                     const data = JSON.parse(xhr.responseText);
                     const points = data.panels.reduce(function (n, p) { return n + p.points.length; }, 0);
                     // Long traces make very large SVGs, so draw them on a canvas
-                    const renderer = LABKEY.ActionURL.getParameter('vegaRenderer') || (points > 5000 ? 'canvas' : 'svg');
-                    const runtime = me.parseChart(data, width, height, false);
-                    const t2 = performance.now();
+                    const renderer = points > 5000 ? 'canvas' : 'svg';
+                    const runtime = me.parseChart(state.hideLabels ? Object.assign({}, data, { xLabel: null }) : data, width, height, false);
 
                     // Title is page text, so users can select and copy it
                     const title = document.createElement('div');
                     title.style.cssText = 'text-align: center; white-space: pre-line; word-break: break-word';
-                    title.textContent = data.title || '';
+                    title.textContent = state.hideLabels ? '' : data.title || '';
                     const host = document.createElement('div');
                     host.style.position = 'relative';
                     targetElement.replaceChildren(title, host);
@@ -93,8 +90,8 @@ LABKEY.targetedms.VegaChromatogram = {
                     state.view.runAsync().then(function () {
                         if (state.disposed)
                             return;
-                        me.timings.push({ fetchMs: t1 - t0, compileMs: t2 - t1, renderMs: performance.now() - t2, points: points, renderer: renderer });
                         me.addHover(host, plot, state.view, data);
+                        me.addZoom(host, plot, state.view, data);
                         if (state.legendElement)
                             me.addToSharedLegend(state.legendElement, targetElement, state.view, me.allSeries(data.panels));
                         me.addExportIcons(targetElement, data, width, height);
@@ -163,6 +160,7 @@ LABKEY.targetedms.VegaChromatogram = {
         const panels = me.visiblePanels(data);
         // Vega legends can only align entries in columns, so draw our own with packed rows
         delete spec.legends;
+        me.addZoomSignals(spec, data, panels);
         if (data.legend === false) {
             // Only the shared legend sets the selection, so ignore clicks on the plot
             delete spec.signals.find(function (s) { return s.name === 'legendSel_s_legend'; }).on;
@@ -172,6 +170,29 @@ LABKEY.targetedms.VegaChromatogram = {
             (panels.length > 1 ? spec.marks[panels.length - 1] : spec).marks.push(legend);
         }
         return vega.parse(spec);
+    },
+
+    // Axis ranges and number formats are signals, so a zoom can change them without a new chart
+    addZoomSignals: function (spec, data, panels) {
+        const me = this;
+        const bind = function (scaleName, signalName, domain) {
+            spec.scales.find(function (s) { return s.name === scaleName; }).domain = { signal: signalName };
+            if (!spec.signals.some(function (s) { return s.name === signalName; }))
+                spec.signals.push({ name: signalName, value: domain });
+        };
+        spec.signals = spec.signals || [];
+        spec.signals.push({ name: 'zoomXFormat', value: null });
+        (panels.length ? panels : data.panels.slice(0, 1)).forEach(function (p, i) {
+            const prefix = panels.length > 1 ? 'concat_' + i + '_' : '';
+            bind(prefix + 'x', 'zoomX', data.xDomain);
+            bind(prefix + 'y', 'zoomY' + i, p.yDomain);
+            spec.signals.push({ name: 'zoomYFormat' + i, value: me.yFormat(p) });
+        });
+    },
+
+    yFormat: function (p) {
+        const yMax = (p.yDomain[1] - p.yDomain[0]) / (p.yScale || 1);
+        return yMax > 10000 ? '.3~e' : (yMax > 100 ? ',.0f' : ',.1f');
     },
 
     visiblePanels: function (data) {
@@ -319,21 +340,19 @@ LABKEY.targetedms.VegaChromatogram = {
             return { s: pt.s, x: pt.x, y: pt.y, dash: style.dash || [1, 0], width: style.width || 1 };
         });
         const scale = p.yScale || 1;
-        const yMax = (p.yDomain[1] - p.yDomain[0]) / scale;
-        const yFmt = yMax > 10000 ? '.3~e' : (yMax > 100 ? ',.0f' : ',.1f');
 
         const x = {
             field: 'x', type: 'quantitative', title: showXAxis ? data.xLabel : null,
             scale: { domain: data.xDomain, nice: false, zero: false },
             axis: showXAxis
                     // At least one decimal place, and at most two
-                    ? { grid: false, labelExpr: "format(datum.value, round(datum.value * 100) % 10 ? ',.2f' : ',.1f')" }
+                    ? { grid: false, labelSeparation: 4, labelExpr: "format(datum.value, zoomXFormat || (round(datum.value * 100) % 10 ? ',.2f' : ',.1f'))" }
                     : { labels: false, ticks: false, title: null, grid: false }
         };
         const y = {
             field: 'y', type: 'quantitative', title: p.yLabel,
             scale: { domain: p.yDomain, nice: false, zero: false },
-            axis: { grid: false, minExtent: 40, maxExtent: 40, labelExpr: "format(datum.value / " + scale + ", '" + yFmt + "')" }
+            axis: { grid: false, minExtent: 40, maxExtent: 40, labelExpr: "format(datum.value / " + scale + ", zoomYFormat" + index + ")" }
         };
 
         const layers = [];
@@ -381,6 +400,8 @@ LABKEY.targetedms.VegaChromatogram = {
                     // Extra lines grow downward, so start higher to keep the last line above the peak
                     { mark: { type: 'text', align: 'left', baseline: 'bottom', dx: -6, dy: { expr: '-4 - 11 * (datum.lines - 1)' },
                         fontSize: 10, lineHeight: 11, lineBreak: '\n', clip: false },
+                      // Not clipped, so remove the labels of peaks outside the zoomed area
+                      transform: [{ filter: 'inrange(datum.x, zoomX) && inrange(datum.y, zoomY' + index + ')' }],
                       encoding: { x: { field: 'x', type: 'quantitative' }, y: { field: 'y', type: 'quantitative' }, text: { field: 'text' }, color: { field: 'color', type: 'nominal', scale: null } } }
                 ]
             });
@@ -411,7 +432,8 @@ LABKEY.targetedms.VegaChromatogram = {
         const hide = function () { marker.style.display = tip.style.display = 'none'; };
         plot.addEventListener('pointerleave', hide);
         plot.addEventListener('pointermove', function (evt) {
-            const hit = me.nearestPoint(evt, plot, view, panels);
+            // A pressed button means a zoom drag
+            const hit = evt.buttons ? null : me.nearestPoint(evt, plot, view, panels);
             if (!hit) {
                 hide();
                 return;
@@ -432,24 +454,172 @@ LABKEY.targetedms.VegaChromatogram = {
         });
     },
 
-    // Closest data point to the pointer, or null when none is within 30 pixels
-    nearestPoint: function (evt, plot, view, panels) {
+    // Drag a box to zoom in; the button goes back to the full ranges
+    addZoom: function (host, plot, view, data) {
+        const me = this;
+        const panels = me.visiblePanels(data);
+        if (!panels.length)
+            return;
+
+        const MIN_DRAG = 8;
+        const box = document.createElement('div');
+        box.style.cssText = 'display: none; position: absolute; box-sizing: border-box; background: rgba(70, 130, 180, 0.2); border: 1px solid steelblue; pointer-events: none';
+        const hint = document.createElement('div');
+        hint.textContent = 'Drag to zoom';
+        hint.style.cssText = 'display: none; position: absolute; transform: translateX(-100%); color: #666; font-size: 11px; white-space: nowrap; pointer-events: none';
+        const reset = document.createElement('button');
+        // A plain button, because the chart can be inside the grid's form
+        reset.type = 'button';
+        reset.textContent = 'Reset zoom';
+        reset.style.cssText = 'display: none; position: absolute; transform: translateX(-100%); padding: 1px 6px; white-space: nowrap; font-size: 11px; color: #333; background: white; border: 1px solid #aaa; border-radius: 3px; cursor: pointer';
+        host.append(box, hint, reset);
+        // A zoomed split chart can have an axis number that goes past the right edge
+        plot.querySelector('svg, canvas').style.overflow = 'visible';
+
+        let zoomed = false, drag = null, dragged = false;
+        const area = function (i) { return me.plotArea(plot, view, i, panels.length); };
+        const placeInCorner = function (el) {
+            const hostRect = host.getBoundingClientRect(), a = area(0);
+            el.style.left = (a.left + a.width - hostRect.left - 4) + 'px';
+            el.style.top = (a.top - hostRect.top + 4) + 'px';
+            el.style.display = 'block';
+        };
+        const findArea = function (evt) {
+            for (let i = 0; i < panels.length; i++) {
+                const a = area(i);
+                if (evt.clientX >= a.left && evt.clientX <= a.left + a.width && evt.clientY >= a.top && evt.clientY <= a.top + a.height)
+                    return Object.assign(a, { index: i });
+            }
+            return null;
+        };
+        // Pixel edges of the dragged box; an axis with almost no movement keeps its range
+        const dragBox = function (evt) {
+            const a = drag.area;
+            const clamp = function (v, max) { return Math.min(Math.max(v, 0), max); };
+            const x1 = clamp(drag.x - a.left, a.width), x2 = clamp(evt.clientX - a.left, a.width);
+            const y1 = clamp(drag.y - a.top, a.height), y2 = clamp(evt.clientY - a.top, a.height);
+            const useX = Math.abs(x2 - x1) >= MIN_DRAG, useY = Math.abs(y2 - y1) >= MIN_DRAG;
+            return {
+                useX: useX, useY: useY,
+                left: useX ? Math.min(x1, x2) : 0, right: useX ? Math.max(x1, x2) : a.width,
+                top: useY ? Math.min(y1, y2) : 0, bottom: useY ? Math.max(y1, y2) : a.height
+            };
+        };
+        const endDrag = function () {
+            drag = null;
+            box.style.display = 'none';
+            window.removeEventListener('pointermove', onMove);
+            window.removeEventListener('pointerup', onUp);
+            window.removeEventListener('pointercancel', endDrag);
+        };
+
+        const onMove = function (evt) {
+            const b = dragBox(evt);
+            if (!dragged && (b.useX || b.useY)) {
+                dragged = true;
+                hint.style.display = 'none';
+            }
+            if (dragged) {
+                const hostRect = host.getBoundingClientRect();
+                box.style.left = (drag.area.left + b.left - hostRect.left) + 'px';
+                box.style.top = (drag.area.top + b.top - hostRect.top) + 'px';
+                box.style.width = (b.right - b.left) + 'px';
+                box.style.height = (b.bottom - b.top) + 'px';
+                box.style.display = b.useX || b.useY ? 'block' : 'none';
+            }
+        };
+        const onUp = function (evt) {
+            const a = drag.area, b = dragBox(evt);
+            endDrag();
+            // Stop at 1/10,000 of the full range, where the axis numbers are no longer useful
+            const isValid = function (range, full) { return range[1] - range[0] > (full[1] - full[0]) / 10000; };
+            const xRange = [a.xScale.invert(b.left), a.xScale.invert(b.right)];
+            const yRange = [a.yScale.invert(b.bottom), a.yScale.invert(b.top)];
+            const panel = panels[a.index];
+            const zoomX = b.useX && isValid(xRange, data.xDomain), zoomY = b.useY && isValid(yRange, panel.yDomain);
+            if (zoomX)
+                view.signal('zoomX', xRange).signal('zoomXFormat', me.zoomFormat(xRange, 1));
+            if (zoomY)
+                view.signal('zoomY' + a.index, yRange).signal('zoomYFormat' + a.index, me.zoomFormat(yRange, panel.yScale || 1));
+            if (zoomX || zoomY) {
+                zoomed = true;
+                view.runAsync().then(function () { placeInCorner(reset); });
+            }
+        };
+
+        plot.addEventListener('pointerenter', function (evt) {
+            if (!zoomed && evt.pointerType !== 'touch')
+                placeInCorner(hint);
+        });
+        plot.addEventListener('pointerleave', function () { hint.style.display = 'none'; });
+        plot.addEventListener('pointerdown', function (evt) {
+            endDrag();
+            dragged = false;
+            // Touch drags scroll the page
+            const a = evt.button === 0 && evt.pointerType !== 'touch' ? findArea(evt) : null;
+            if (!a)
+                return;
+            drag = { area: a, x: evt.clientX, y: evt.clientY };
+            // The drag can end outside the chart
+            window.addEventListener('pointermove', onMove);
+            window.addEventListener('pointerup', onUp);
+            window.addEventListener('pointercancel', endDrag);
+        });
+        // Stop text selection during a drag
+        plot.addEventListener('mousedown', function (evt) {
+            if (drag)
+                evt.preventDefault();
+        });
+        // The click after a drag must not change the legend selection
+        plot.addEventListener('click', function (evt) {
+            if (dragged)
+                evt.stopPropagation();
+            dragged = false;
+        }, true);
+
+        reset.addEventListener('click', function () {
+            zoomed = false;
+            reset.style.display = 'none';
+            view.signal('zoomX', data.xDomain).signal('zoomXFormat', null);
+            panels.forEach(function (p, i) { view.signal('zoomY' + i, p.yDomain).signal('zoomYFormat' + i, me.yFormat(p)); });
+            view.runAsync();
+        });
+    },
+
+    // Enough digits to tell neighboring axis ticks apart
+    zoomFormat: function (range, scale) {
+        const step = (range[1] - range[0]) / scale / 10;
+        const max = Math.max(Math.abs(range[0]), Math.abs(range[1])) / scale;
+        if (max > 10000)
+            return '.' + Math.max(3, Math.ceil(Math.log10(max / step))) + '~e';
+        return ',.' + Math.max(max > 100 ? 0 : 1, Math.ceil(-Math.log10(step))) + 'f';
+    },
+
+    // Position on the page, size and scales of one panel's plot area
+    plotArea: function (plot, view, index, panelCount) {
         const rect = plot.querySelector('svg, canvas').getBoundingClientRect();
         const origin = view.origin(), padding = view.padding();
-        const rootMarks = view.scenegraph().root.items[0].items;
+        const prefix = panelCount > 1 ? 'concat_' + index + '_' : '';
+        let left = rect.left + padding.left + origin[0], top = rect.top + padding.top + origin[1];
+        if (prefix) {
+            const group = view.scenegraph().root.items[0].items.find(function (m) { return m.name === prefix + 'group'; }).items[0];
+            left += group.x;
+            top += group.y;
+        }
+        const xScale = view.scale(prefix + 'x'), yScale = view.scale(prefix + 'y');
+        return { left: left, top: top, width: xScale.range()[1], height: yScale.range()[0], xScale: xScale, yScale: yScale };
+    },
+
+    // Closest data point to the pointer, or null when none is within 30 pixels
+    nearestPoint: function (evt, plot, view, panels) {
+        const me = this;
         let best = null, bestDist = 30 * 30;
 
         panels.forEach(function (series, i) {
-            const prefix = panels.length > 1 ? 'concat_' + i + '_' : '';
-            let left = rect.left + padding.left + origin[0], top = rect.top + padding.top + origin[1];
-            if (prefix) {
-                const group = rootMarks.find(function (m) { return m.name === prefix + 'group'; }).items[0];
-                left += group.x;
-                top += group.y;
-            }
-            const xScale = view.scale(prefix + 'x'), yScale = view.scale(prefix + 'y');
-            const px = evt.clientX - left, py = evt.clientY - top;
-            if (px < 0 || px > xScale.range()[1] || py < 0 || py > yScale.range()[0])
+            const area = me.plotArea(plot, view, i, panels.length);
+            const xScale = area.xScale, yScale = area.yScale;
+            const px = evt.clientX - area.left, py = evt.clientY - area.top;
+            if (px < 0 || px > area.width || py < 0 || py > area.height)
                 return;
 
             // Ignore series that the legend selection has dimmed
@@ -466,12 +636,12 @@ LABKEY.targetedms.VegaChromatogram = {
                 for (; lo < s.points.length && s.points[lo].x <= xHigh; lo++) {
                     const x = xScale(s.points[lo].x), y = yScale(s.points[lo].y);
                     // Skip points outside the axes, where the line is clipped
-                    if (x < 0 || x > xScale.range()[1] || y < 0)
+                    if (x < 0 || x > area.width || y < 0 || y > area.height)
                         continue;
                     const dist = (x - px) * (x - px) + (y - py) * (y - py);
                     if (dist < bestDist) {
                         bestDist = dist;
-                        best = { series: s.info, point: s.points[lo], clientX: left + x, clientY: top + y };
+                        best = { series: s.info, point: s.points[lo], clientX: area.left + x, clientY: area.top + y };
                     }
                 }
             });
@@ -506,24 +676,5 @@ LABKEY.targetedms.VegaChromatogram = {
                 });
             });
         });
-    },
-
-    // Call from the browser console after the page loads
-    timingSummary: function () {
-        const t = this.timings;
-        const sum = function (f) { return t.reduce(function (n, r) { return n + r[f]; }, 0); };
-        const net = function (fmt) {
-            const e = performance.getEntriesByType('resource').filter(function (r) { return r.name.indexOf('format=' + fmt) > 0; });
-            return { count: e.length, totalMs: Math.round(e.reduce(function (n, r) { return n + r.duration; }, 0)),
-                     bytes: e.reduce(function (n, r) { return n + (r.transferSize || 0); }, 0) };
-        };
-        return {
-            vegaCharts: t.length,
-            vegaPoints: sum('points'),
-            vegaCompileMs: Math.round(sum('compileMs')),
-            vegaRenderMs: Math.round(sum('renderMs')),
-            jfreeRequests: net('json'),
-            vegaRequests: net('vega')
-        };
     }
 };

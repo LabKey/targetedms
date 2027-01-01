@@ -71,7 +71,7 @@ protein =
             }
 
             const id = 'chrom' + replicate.PrecursorChromInfoId;
-            childHtml += '<td><a target="' + id + '"></a><span id="' + id + '" style="width: 275px; height: 315px"></span></td>\n';
+            childHtml += '<td><a target="' + id + '"></a><span id="' + id + '" style="display: inline-block; width: 275px; min-height: 315px"></span></td>\n';
         });
 
         childHtml += '</tr><tr><td colspan="' + (groupings.length + 1) + '"><div id="seriesLegend" style="width: 100%"></div>' +
@@ -87,11 +87,10 @@ protein =
             const parentElement = $('#chrom' + replicate.PrecursorChromInfoId);
             const url = showRatio ? (moleculeChromatogramUrl + "id=" + replicate.GeneralMoleculeChromInfoId) :
                     (precursorChromatogramUrl + "id=" + replicate.PrecursorChromInfoId);
-            LABKEY.targetedms.SVGChart.requestAndRenderSVG(url + "&syncY=true&syncYBasedOnPrecursor=true&syncX=false&chartWidth=275&chartHeight=300",
+            LABKEY.targetedms.VegaChromatogram.render(url + "&syncY=true&syncYBasedOnPrecursor=true&syncX=false&chartWidth=275&chartHeight=300",
                     parentElement[0],
                     $('#seriesLegend')[0],
-                    false,
-                    false
+                    true
             );
         });
 

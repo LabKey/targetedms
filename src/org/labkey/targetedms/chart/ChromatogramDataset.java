@@ -106,7 +106,7 @@ public abstract class ChromatogramDataset
     protected final Container _container;
     protected final User _user;
 
-    // SPIKE: plain series for the Vega-Lite output; set only in plain mode, so no JFreeChart objects are made
+    // Plain series for the Vega-Lite output; set only in plain mode, so no JFreeChart objects are made
     boolean _plainMode;
     List<PlainSeries> _plainSeries;
 

@@ -35,7 +35,6 @@ import org.labkey.api.util.JavaScriptFragment;
 import org.labkey.api.util.PageFlowUtil;
 import org.labkey.api.util.StringUtilsLabKey;
 import org.labkey.api.util.URLHelper;
-import org.labkey.api.view.HttpView;
 import org.labkey.api.view.NavTree;
 import org.labkey.api.view.ViewContext;
 import org.labkey.api.writer.HtmlWriter;
@@ -72,7 +71,7 @@ public class ChromatogramsDataRegion extends DataRegion
     public static final String HIGHLIGHTED_CHROMATOGRAM_PARAMETER_NAME = "highlightChromInfoId";
     public static final String FRAGMENT_PREFIX = "ChromInfo";
     private final List<String> _listeningDataRegionNames = new ArrayList<>();
-    private final JSONArray _svgs = new JSONArray();
+    private final JSONArray _charts = new JSONArray();
     private final boolean _splitGraph;
 
     private String _legendElementId;
@@ -131,15 +130,11 @@ public class ChromatogramsDataRegion extends DataRegion
 
         StringBuilder script = new StringBuilder("\n")
             .append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots = function() {\n")
-            .append("  const svgInfos = ").append(_svgs.toString()).append(";\n")
-            .append(getVegaLegendScript())
-            .append("  for (let i = 0; i < svgInfos.length; i++) {\n")
-            .append("    let svgInfo = svgInfos[i];\n")
-            .append("    LABKEY.targetedms.SVGChart.requestAndRenderSVG(svgInfo.url, document.getElementById(svgInfo.mainId), ")
-            .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")"))
-            .append(", document.getElementById(svgInfo.labelId));\n")
-            // SPIKE: draw the Vega-Lite copy next to the JFreeChart one
-            .append("    if (svgInfo.vegaId) LABKEY.targetedms.VegaChromatogram.render(svgInfo.url, document.getElementById(svgInfo.vegaId), vegaLegend);\n")
+            .append("  const charts = ").append(_charts.toString()).append(";\n")
+            .append("  const legendElement = ")
+            .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")")).append(";\n")
+            .append("  for (const chart of charts) {\n")
+            .append("    LABKEY.targetedms.VegaChromatogram.render(chart.url, document.getElementById(chart.elementId), legendElement);\n")
             .append("  }\n")
             .append("};\n").append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots();\n");
 
@@ -155,21 +150,6 @@ public class ChromatogramsDataRegion extends DataRegion
         SCRIPT(
             JavaScriptFragment.unsafe(script.toString())
         ).appendTo(out);
-    }
-
-    // SPIKE: the Vega-Lite charts get their own shared legend below the JFreeChart one
-    private String getVegaLegendScript()
-    {
-        if (_legendElementId == null || !isVegaCompare())
-            return "  const vegaLegend = null;\n";
-
-        String vegaLegendId = PageFlowUtil.jsString(_legendElementId + "-vega");
-        return "  let vegaLegend = document.getElementById(" + vegaLegendId + ");\n" +
-                "  if (!vegaLegend) {\n" +
-                "    vegaLegend = document.createElement('div');\n" +
-                "    vegaLegend.id = " + vegaLegendId + ";\n" +
-                "    document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ").after(vegaLegend);\n" +
-                "  }\n";
     }
 
     @Override
@@ -309,25 +289,12 @@ public class ChromatogramsDataRegion extends DataRegion
         _listeningDataRegionNames.add(dataRegionName);
     }
 
-    public void addSVG(String url, String mainId, String labelId)
+    public void addChart(String url, String elementId)
     {
-        JSONObject svgInfo = new JSONObject();
-        svgInfo.put("url", url);
-        svgInfo.put("mainId", mainId);
-        svgInfo.put("labelId", labelId);
-        _svgs.put(svgInfo);
-    }
-
-    // SPIKE: Vega-Lite comparison, enabled with vegaCompare=true on the page URL
-    public void addSVG(String url, String mainId, String labelId, String vegaId)
-    {
-        addSVG(url, mainId, labelId);
-        _svgs.getJSONObject(_svgs.length() - 1).put("vegaId", vegaId);
-    }
-
-    public static boolean isVegaCompare()
-    {
-        return HttpView.hasCurrentView() && "true".equals(HttpView.currentRequest().getParameter("vegaCompare"));
+        JSONObject chart = new JSONObject();
+        chart.put("url", url);
+        chart.put("elementId", elementId);
+        _charts.put(chart);
     }
 
     public void setLegendElementId(String legendElementId)

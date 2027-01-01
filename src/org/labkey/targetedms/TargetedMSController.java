@@ -191,7 +191,6 @@ import org.labkey.api.writer.HtmlWriter;
 import org.labkey.targetedms.chart.ChromatogramChartData;
 import org.labkey.targetedms.chart.ChromatogramChartMakerFactory;
 import org.labkey.targetedms.chart.ComparisonChartMaker;
-import org.labkey.targetedms.chart.VegaChartSerializer;
 import org.labkey.targetedms.chromlib.ChromatogramLibraryUtils;
 import org.labkey.targetedms.clustergrammer.ClustergrammerClient;
 import org.labkey.targetedms.clustergrammer.ClustergrammerHeatMap;
@@ -329,12 +328,9 @@ import static org.labkey.api.targetedms.TargetedMSService.MODULE_NAME;
 import static org.labkey.api.targetedms.TargetedMSService.RAW_FILES_DIR;
 import static org.labkey.api.targetedms.TargetedMSService.RAW_FILES_TAB;
 import static org.labkey.api.util.DOM.A;
-import static org.labkey.api.util.DOM.Attribute.height;
 import static org.labkey.api.util.DOM.Attribute.href;
 import static org.labkey.api.util.DOM.Attribute.id;
-import static org.labkey.api.util.DOM.Attribute.src;
 import static org.labkey.api.util.DOM.Attribute.style;
-import static org.labkey.api.util.DOM.Attribute.width;
 import static org.labkey.api.util.DOM.DIV;
 import static org.labkey.api.util.DOM.SPAN;
 import static org.labkey.api.util.DOM.TD;
@@ -2042,7 +2038,6 @@ public class TargetedMSController extends SpringActionController
             boolean peptide = PrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null;
             boolean molecule = !peptide && MoleculePrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null;
 
-            // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
                 new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
@@ -2050,9 +2045,6 @@ public class TargetedMSController extends SpringActionController
                         : factory.createTransitionDatasets(tci, pci, getUser(), getContainer()), true)).render(new ApiJsonWriter(response));
                 return;
             }
-            // SPIKE: old path that reads the built JFreeChart, kept for comparison
-            if ("vegaJfree".equals(form.getFormat()))
-                form.setFormat("vega");
 
             JFreeChart chart;
             if (peptide)
@@ -2072,40 +2064,14 @@ public class TargetedMSController extends SpringActionController
         }
     }
 
-    // SPIKE: shows the transition chart in both versions; the grid still links to the image
-    @RequiresPermission(ReadPermission.class)
-    public class TransitionChromatogramCompareAction extends SimpleViewAction<ChromatogramForm>
-    {
-        @Override
-        public ModelAndView getView(ChromatogramForm form, BindException errors)
-        {
-            ActionURL url = new ActionURL(TransitionChromatogramChartAction.class, getContainer()).addParameter("id", form.getId());
-            HtmlView view = createVegaCompareView(url, form.getChartWidth(), form.getChartHeight());
-            view.setFrame(WebPartView.FrameType.PORTAL);
-            view.setTitle("Transition Chromatogram");
-            return view;
-        }
-
-        @Override
-        public void addNavTrail(NavTree root)
-        {
-            root.addChild("Transition Chromatogram");
-        }
-    }
-
-    /** SPIKE: the JFreeChart image with the Vega-Lite chart below it */
-    private static HtmlView createVegaCompareView(ActionURL chartUrl, int chartWidth, int chartHeight)
+    private static HtmlView createChromatogramView(ActionURL chartUrl, int chartWidth, int chartHeight)
     {
         ActionURL url = chartUrl.clone().addParameter("chartWidth", chartWidth).addParameter("chartHeight", chartHeight);
-        String vegaId = "vega-" + GUID.makeGUID();
-        String captionStyle = "font-weight: bold; color: #555";
+        String chartId = "chromatogram-" + GUID.makeGUID();
         HtmlView view = new HtmlView(DOM.createHtmlFragment(
-                DIV(at(style, captionStyle), "JFreeChart"),
-                DOM.IMG(at(src, url.toString(), height, chartHeight, width, chartWidth)),
-                DIV(at(style, captionStyle), "Vega-Lite"),
-                DIV(at(style, "width: " + chartWidth + "px; min-height: " + (chartHeight + 50) + "px").id(vegaId)),
+                DIV(at(style, "width: " + chartWidth + "px; min-height: " + (chartHeight + 50) + "px").id(chartId)),
                 DOM.SCRIPT(JavaScriptFragment.unsafe("LABKEY.targetedms.VegaChromatogram.render(" + PageFlowUtil.jsString(url.getLocalURIString()) +
-                        ", document.getElementById(" + PageFlowUtil.jsString(vegaId) + "));"))
+                        ", document.getElementById(" + PageFlowUtil.jsString(chartId) + "));"))
         ));
         view.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
         return view;
@@ -2159,16 +2125,13 @@ public class TargetedMSController extends SpringActionController
             factory.setShowOptimizationPeaks(form.isShowOptimizationPeaks());
             factory.setLegend(form.isLegend());
 
-            // SPIKE: JFreeChart-free data for the Vega-Lite chart; the page shows one legend for all group charts
+            // The page shows one legend for all group charts
             if ("vega".equals(form.getFormat()))
             {
                 new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createGroupDatasets(group, sampleFile, getViewContext()), false))
                         .render(new ApiJsonWriter(response));
                 return;
             }
-            // SPIKE: old path that reads the built JFreeChart, kept for comparison
-            if ("vegaJfree".equals(form.getFormat()))
-                form.setFormat("vega");
 
             JFreeChart chart = factory.createGroupChart(group, sampleFile, getViewContext());
             writeChart(form, response, chart);
@@ -2200,7 +2163,6 @@ public class TargetedMSController extends SpringActionController
             boolean peptide = PrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null;
             boolean molecule = !peptide && MoleculePrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null;
 
-            // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
                 new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
@@ -2208,9 +2170,6 @@ public class TargetedMSController extends SpringActionController
                         : factory.createPrecursorDatasets(pChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
                 return;
             }
-            // SPIKE: old path that reads the built JFreeChart, kept for comparison
-            if ("vegaJfree".equals(form.getFormat()))
-                form.setFormat("vega");
 
             JFreeChart chart;
             if (peptide)
@@ -2235,12 +2194,7 @@ public class TargetedMSController extends SpringActionController
         TextTitle title = chart.getTitle();
         String filename = title == null ? "PanoramaPlot" : FileUtil.makeLegalName(title.getText().replace('"', '_'));
 
-        if ("vega".equals(form.getFormat()))
-        {
-            // SPIKE: raw chart data for the Vega-Lite comparison
-            new ApiSimpleResponse(VegaChartSerializer.toMap(chart)).render(new ApiJsonWriter(response));
-        }
-        else if ("json".equals(form.getFormat()))
+        if ("json".equals(form.getFormat()))
         {
             Map<String, Object> jsonPayload = new HashMap<>();
 
@@ -2415,7 +2369,6 @@ public class TargetedMSController extends SpringActionController
             boolean peptide = PeptideManager.getPeptide(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null;
             boolean molecule = !peptide && MoleculeManager.getMolecule(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null;
 
-            // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
                 new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
@@ -2423,9 +2376,6 @@ public class TargetedMSController extends SpringActionController
                         : factory.createPeptideDatasets(gmChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
                 return;
             }
-            // SPIKE: old path that reads the built JFreeChart, kept for comparison
-            if ("vegaJfree".equals(form.getFormat()))
-                form.setFormat("vega");
 
             JFreeChart chart;
             if (peptide)
@@ -2637,11 +2587,9 @@ public class TargetedMSController extends SpringActionController
 
             pageToSelectedChromatogram(form, dRegion, MoleculePrecursorManager.getChromInfosLitePlusForMoleculePrecursor(form.getId(), getUser(), getContainer()));
 
-            GridView gridView = new GridView(dRegion, errors);
+            GridView gridView = new ChromatogramGridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
-            if (ChromatogramsDataRegion.isVegaCompare())
-                gridView.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
 
             // Summary charts for the molecule precursor
             SummaryChartBean summaryChartBean = new SummaryChartBean(_run);
@@ -2721,11 +2669,9 @@ public class TargetedMSController extends SpringActionController
 
             ChromatogramsDataRegion dRegion = new ChromatogramsDataRegion(getViewContext(), tableInfo,
                     ChromatogramsDataRegion.PEPTIDE_CHROM_DATA_REGION, form.isSplitGraph(), canBeSplit);
-            GridView gridView = new GridView(dRegion, errors);
+            GridView gridView = new ChromatogramGridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
-            if (ChromatogramsDataRegion.isVegaCompare())
-                gridView.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
 
             VBox vbox = new VBox();
             vbox.addView(peptideInfo);
@@ -5738,14 +5684,9 @@ public class TargetedMSController extends SpringActionController
                 {
                     chromView = new HtmlView(DOM.DIV("Unable to load chromatogram"));
                 }
-                else if (ChromatogramsDataRegion.isVegaCompare())
-                {
-                    chromView = createVegaCompareView(chromURL, imgForm.getChartWidth(), imgForm.getChartHeight());
-                }
                 else
                 {
-                    // Keep as a server-generated image as the trace for long runs can create very large SVGs
-                    chromView = new HtmlView(DOM.IMG(at(src, chromURL.toString(), height, imgForm.getChartHeight(), width, imgForm.getChartWidth())));
+                    chromView = createChromatogramView(chromURL, imgForm.getChartWidth(), imgForm.getChartHeight());
                 }
                 chromView.setFrame(WebPartView.FrameType.PORTAL);
                 chromView.setTitle(sampleFileChromInfo.getTitle());
@@ -5799,16 +5740,12 @@ public class TargetedMSController extends SpringActionController
 
             ChromatogramChartMakerFactory factory = new ChromatogramChartMakerFactory();
 
-            // SPIKE: JFreeChart-free data for the Vega-Lite chart
             if ("vega".equals(form.getFormat()))
             {
                 new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createSampleFileDatasets(chromInfo, getUser(), getContainer()), false, "Time", "Value"))
                         .render(new ApiJsonWriter(response));
                 return;
             }
-            // SPIKE: old path that reads the built JFreeChart, kept for comparison
-            if ("vegaJfree".equals(form.getFormat()))
-                form.setFormat("vega");
 
             JFreeChart chart = factory.createSampleFileChromChart(chromInfo, getUser(), getContainer());
 

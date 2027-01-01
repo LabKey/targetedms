@@ -8,5 +8,6 @@
     <dependencies>
         <dependency path="vis/vis"/>
         <dependency path="TargetedMS/js/svgChart.js"/>
+        <dependency path="TargetedMS/css/svgChart.css"/>
     </dependencies>
 </libraries>

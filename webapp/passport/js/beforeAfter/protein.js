@@ -169,10 +169,12 @@ protein =
                         chartWidth: 250,
                         chartHeight: 400
                     });
-            LABKEY.targetedms.SVGChart.requestAndRenderSVG(chromatogramUrl, parentElement[0], $('#seriesLegend')[0]);
+            LABKEY.targetedms.VegaChromatogram.render(chromatogramUrl, parentElement[0], $('#seriesLegend')[0]);
             return true;
         }
         else {
+            // Otherwise the shared legend keeps the previous peptide's series
+            LABKEY.targetedms.VegaChromatogram.dispose(parentElement[0]);
             parentElement.hide();
             return false;
         }
