@@ -49,6 +49,11 @@ public class MultiLineXYPointerAnnotation extends XYPointerAnnotation
         _labels = labels;
     }
 
+    public List<String> getLabels()
+    {
+        return _labels;
+    }
+
     private int calculateLineHeight()
     {
         return this.getFont().getSize() + 1;  // Additional padding of 1 added.

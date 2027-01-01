@@ -71,7 +71,7 @@ public class ChromatogramsDataRegion extends DataRegion
     public static final String HIGHLIGHTED_CHROMATOGRAM_PARAMETER_NAME = "highlightChromInfoId";
     public static final String FRAGMENT_PREFIX = "ChromInfo";
     private final List<String> _listeningDataRegionNames = new ArrayList<>();
-    private final JSONArray _svgs = new JSONArray();
+    private final JSONArray _charts = new JSONArray();
     private final boolean _splitGraph;
 
     private String _legendElementId;
@@ -130,12 +130,11 @@ public class ChromatogramsDataRegion extends DataRegion
 
         StringBuilder script = new StringBuilder("\n")
             .append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots = function() {\n")
-            .append("  const svgInfos = ").append(_svgs.toString()).append(";\n")
-            .append("  for (let i = 0; i < svgInfos.length; i++) {\n")
-            .append("    let svgInfo = svgInfos[i];\n")
-            .append("    LABKEY.targetedms.SVGChart.requestAndRenderSVG(svgInfo.url, document.getElementById(svgInfo.mainId), ")
-            .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")"))
-            .append(", document.getElementById(svgInfo.labelId));\n")
+            .append("  const charts = ").append(_charts.toString()).append(";\n")
+            .append("  const legendElement = ")
+            .append(_legendElementId == null ? "null" : ("document.getElementById(" + PageFlowUtil.jsString(_legendElementId) + ")")).append(";\n")
+            .append("  for (const chart of charts) {\n")
+            .append("    LABKEY.targetedms.VegaChromatogram.render(chart.url, document.getElementById(chart.elementId), legendElement);\n")
             .append("  }\n")
             .append("};\n").append("LABKEY.DataRegions[").append(PageFlowUtil.jsString(getName())).append("].refreshPlots();\n");
 
@@ -290,13 +289,12 @@ public class ChromatogramsDataRegion extends DataRegion
         _listeningDataRegionNames.add(dataRegionName);
     }
 
-    public void addSVG(String url, String mainId, String labelId)
+    public void addChart(String url, String elementId)
     {
-        JSONObject svgInfo = new JSONObject();
-        svgInfo.put("url", url);
-        svgInfo.put("mainId", mainId);
-        svgInfo.put("labelId", labelId);
-        _svgs.put(svgInfo);
+        JSONObject chart = new JSONObject();
+        chart.put("url", url);
+        chart.put("elementId", elementId);
+        _charts.put(chart);
     }
 
     public void setLegendElementId(String legendElementId)

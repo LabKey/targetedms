@@ -158,8 +158,10 @@ import org.labkey.api.util.DOM;
 import org.labkey.api.util.DOM.Renderable;
 import org.labkey.api.util.DateUtil;
 import org.labkey.api.util.FileUtil;
+import org.labkey.api.util.GUID;
 import org.labkey.api.util.HelpTopic;
 import org.labkey.api.util.HtmlString;
+import org.labkey.api.util.JavaScriptFragment;
 import org.labkey.api.util.JsonUtil;
 import org.labkey.api.util.LinkBuilder;
 import org.labkey.api.util.PageFlowUtil;
@@ -187,6 +189,7 @@ import org.labkey.api.view.WebPartView;
 import org.labkey.api.view.template.ClientDependency;
 import org.labkey.api.view.template.PageConfig;
 import org.labkey.api.writer.HtmlWriter;
+import org.labkey.targetedms.chart.ChromatogramChartData;
 import org.labkey.targetedms.chart.ChromatogramChartMakerFactory;
 import org.labkey.targetedms.chart.ComparisonChartMaker;
 import org.labkey.targetedms.chromlib.ChromatogramLibraryUtils;
@@ -326,12 +329,9 @@ import static org.labkey.api.targetedms.TargetedMSService.MODULE_NAME;
 import static org.labkey.api.targetedms.TargetedMSService.RAW_FILES_DIR;
 import static org.labkey.api.targetedms.TargetedMSService.RAW_FILES_TAB;
 import static org.labkey.api.util.DOM.A;
-import static org.labkey.api.util.DOM.Attribute.height;
 import static org.labkey.api.util.DOM.Attribute.href;
 import static org.labkey.api.util.DOM.Attribute.id;
-import static org.labkey.api.util.DOM.Attribute.src;
 import static org.labkey.api.util.DOM.Attribute.style;
-import static org.labkey.api.util.DOM.Attribute.width;
 import static org.labkey.api.util.DOM.DIV;
 import static org.labkey.api.util.DOM.LK.errorClass;
 import static org.labkey.api.util.DOM.SPAN;
@@ -2036,14 +2036,26 @@ public class TargetedMSController extends SpringActionController
                 throw new NotFoundException("No such PrecursorChromInfo found in this folder: " + tci.getPrecursorChromInfoId());
             }
 
-            JFreeChart chart;
-            if (PrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null)
+            ChromatogramChartMakerFactory factory = new ChromatogramChartMakerFactory();
+            boolean peptide = PrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null;
+            boolean molecule = !peptide && MoleculePrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null;
+
+            if ("vega".equals(form.getFormat()) && (peptide || molecule))
             {
-                chart = new ChromatogramChartMakerFactory().createTransitionChromChart(tci, pci, getUser(), getContainer());
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
+                        ? factory.createMoleculeTransitionDatasets(tci, pci, getUser(), getContainer())
+                        : factory.createTransitionDatasets(tci, pci, getUser(), getContainer()), true)).render(new ApiJsonWriter(response));
+                return;
             }
-            else if (MoleculePrecursorManager.getPrecursor(getContainer(), pci.getPrecursorId(), getUser()) != null)
+
+            JFreeChart chart;
+            if (peptide)
             {
-                chart = new ChromatogramChartMakerFactory().createMoleculeTransitionChromChart(tci, pci, getUser(), getContainer());
+                chart = factory.createTransitionChromChart(tci, pci, getUser(), getContainer());
+            }
+            else if (molecule)
+            {
+                chart = factory.createMoleculeTransitionChromChart(tci, pci, getUser(), getContainer());
             }
             else
             {
@@ -2052,6 +2064,19 @@ public class TargetedMSController extends SpringActionController
 
             writeChart(form, response, chart);
         }
+    }
+
+    private static HtmlView createChromatogramView(ActionURL chartUrl, int chartWidth, int chartHeight)
+    {
+        ActionURL url = chartUrl.clone().addParameter("chartWidth", chartWidth).addParameter("chartHeight", chartHeight);
+        String chartId = "chromatogram-" + GUID.makeGUID();
+        HtmlView view = new HtmlView(DOM.createHtmlFragment(
+                DIV(at(style, "width: " + chartWidth + "px; min-height: " + (chartHeight + 50) + "px").id(chartId)),
+                DOM.SCRIPT(JavaScriptFragment.unsafe("LABKEY.targetedms.VegaChromatogram.render(" + PageFlowUtil.jsString(url.getLocalURIString()) +
+                        ", document.getElementById(" + PageFlowUtil.jsString(chartId) + "));"))
+        ));
+        view.addClientDependency(ClientDependency.fromPath("TargetedMS/vegaChromatogram"));
+        return view;
     }
 
     public static class GroupChromatogramForm extends ChromatogramForm
@@ -2102,6 +2127,14 @@ public class TargetedMSController extends SpringActionController
             factory.setShowOptimizationPeaks(form.isShowOptimizationPeaks());
             factory.setLegend(form.isLegend());
 
+            // The page shows one legend for all group charts
+            if ("vega".equals(form.getFormat()))
+            {
+                new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createGroupDatasets(group, sampleFile, getViewContext()), false))
+                        .render(new ApiJsonWriter(response));
+                return;
+            }
+
             JFreeChart chart = factory.createGroupChart(group, sampleFile, getViewContext());
             writeChart(form, response, chart);
         }
@@ -2129,12 +2162,23 @@ public class TargetedMSController extends SpringActionController
             factory.setShowOptimizationPeaks(form.isShowOptimizationPeaks());
             factory.setLegend(form.isLegend());
 
+            boolean peptide = PrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null;
+            boolean molecule = !peptide && MoleculePrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null;
+
+            if ("vega".equals(form.getFormat()) && (peptide || molecule))
+            {
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
+                        ? factory.createMoleculePrecursorDatasets(pChromInfo, getUser(), getContainer())
+                        : factory.createPrecursorDatasets(pChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
+                return;
+            }
+
             JFreeChart chart;
-            if (PrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null)
+            if (peptide)
             {
                 chart = factory.createPrecursorChromChart(pChromInfo, getUser(), getContainer());
             }
-            else if (MoleculePrecursorManager.getPrecursor(getContainer(), pChromInfo.getPrecursorId(), getUser()) != null)
+            else if (molecule)
             {
                 chart = factory.createMoleculePrecursorChromChart(pChromInfo, getUser(), getContainer());
             }
@@ -2324,12 +2368,23 @@ public class TargetedMSController extends SpringActionController
             factory.setSplitGraph(form.isSplitGraph());
             factory.setLegend(form.isLegend());
 
+            boolean peptide = PeptideManager.getPeptide(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null;
+            boolean molecule = !peptide && MoleculeManager.getMolecule(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null;
+
+            if ("vega".equals(form.getFormat()) && (peptide || molecule))
+            {
+                new ApiSimpleResponse(ChromatogramChartData.toMap(molecule
+                        ? factory.createMoleculeDatasets(gmChromInfo, getUser(), getContainer())
+                        : factory.createPeptideDatasets(gmChromInfo, getUser(), getContainer()), form.isLegend())).render(new ApiJsonWriter(response));
+                return;
+            }
+
             JFreeChart chart;
-            if (PeptideManager.getPeptide(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null)
+            if (peptide)
             {
                 chart = factory.createPeptideChromChart(gmChromInfo, getUser(), getContainer());
             }
-            else if (MoleculeManager.getMolecule(getContainer(), gmChromInfo.getGeneralMoleculeId()) != null)
+            else if (molecule)
             {
                 chart = factory.createMoleculeChromChart(gmChromInfo, getUser(), getContainer());
             }
@@ -2534,7 +2589,7 @@ public class TargetedMSController extends SpringActionController
 
             pageToSelectedChromatogram(form, dRegion, MoleculePrecursorManager.getChromInfosLitePlusForMoleculePrecursor(form.getId(), getUser(), getContainer()));
 
-            GridView gridView = new GridView(dRegion, errors);
+            GridView gridView = new ChromatogramGridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
 
@@ -2616,7 +2671,7 @@ public class TargetedMSController extends SpringActionController
 
             ChromatogramsDataRegion dRegion = new ChromatogramsDataRegion(getViewContext(), tableInfo,
                     ChromatogramsDataRegion.PEPTIDE_CHROM_DATA_REGION, form.isSplitGraph(), canBeSplit);
-            GridView gridView = new GridView(dRegion, errors);
+            GridView gridView = new ChromatogramGridView(dRegion, errors);
             gridView.setFrame(WebPartView.FrameType.PORTAL);
             gridView.setTitle("Chromatograms");
 
@@ -5660,8 +5715,7 @@ public class TargetedMSController extends SpringActionController
                 }
                 else
                 {
-                    // Keep as a server-generated image as the trace for long runs can create very large SVGs
-                    chromView = new HtmlView(DOM.IMG(at(src, chromURL.toString(), height, imgForm.getChartHeight(), width, imgForm.getChartWidth())));
+                    chromView = createChromatogramView(chromURL, imgForm.getChartWidth(), imgForm.getChartHeight());
                 }
                 chromView.setFrame(WebPartView.FrameType.PORTAL);
                 chromView.setTitle(sampleFileChromInfo.getTitle());
@@ -5714,6 +5768,14 @@ public class TargetedMSController extends SpringActionController
             }
 
             ChromatogramChartMakerFactory factory = new ChromatogramChartMakerFactory();
+
+            if ("vega".equals(form.getFormat()))
+            {
+                new ApiSimpleResponse(ChromatogramChartData.toMap(factory.createSampleFileDatasets(chromInfo, getUser(), getContainer()), false, "Time", "Value"))
+                        .render(new ApiJsonWriter(response));
+                return;
+            }
+
             JFreeChart chart = factory.createSampleFileChromChart(chromInfo, getUser(), getContainer());
 
             writeChart(form, response, chart);

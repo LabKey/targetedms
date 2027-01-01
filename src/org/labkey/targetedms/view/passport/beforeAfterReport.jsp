@@ -43,8 +43,7 @@
         dependencies.add("passport/jQuery/jquery-ui.min.js");
         dependencies.add("passport/css/protein.css");
         dependencies.add("passport/css/peakareachart.css");
-        dependencies.add("TargetedMS/js/svgChart.js");
-        dependencies.add("TargetedMS/css/svgChart.css");
+        dependencies.add("TargetedMS/vegaChromatogram");
     }
 %>
 

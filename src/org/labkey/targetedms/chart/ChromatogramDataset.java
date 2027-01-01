@@ -106,6 +106,101 @@ public abstract class ChromatogramDataset
     protected final Container _container;
     protected final User _user;
 
+    // Plain series for the Vega-Lite output; set only in plain mode, so no JFreeChart objects are made
+    boolean _plainMode;
+    List<PlainSeries> _plainSeries;
+
+    public static final class PlainSeries
+    {
+        final String key;
+        final List<double[]> points = new ArrayList<>();
+
+        PlainSeries(String key)
+        {
+            this.key = key;
+        }
+
+        /** Keeps points sorted by x and sums the y values of points with the same x */
+        double addOrSum(double x, double y)
+        {
+            int i = points.size();
+            while (i > 0 && points.get(i - 1)[0] > x)
+                i--;
+            if (i > 0 && points.get(i - 1)[0] == x)
+                return points.get(i - 1)[1] += y;
+            points.add(i, new double[]{x, y});
+            return y;
+        }
+    }
+
+    interface PointSink
+    {
+        void add(double x, double y);
+    }
+
+    interface SummingSink
+    {
+        /** Returns the total y value at x */
+        double add(double x, double y);
+    }
+
+    private static double addOrSum(XYSeries series, double x, double y)
+    {
+        int existingIndex = series.indexOf(x);
+        if (existingIndex < 0)
+        {
+            series.add(x, y);
+            return y;
+        }
+        XYDataItem existingItem = series.getDataItem(existingIndex);
+        double total = existingItem.getYValue() + y;
+        existingItem.setY(total);
+        series.addOrUpdate(existingItem);
+        return total;
+    }
+
+    void setPlainMode(boolean plainMode)
+    {
+        _plainMode = plainMode;
+    }
+
+    void initSeries()
+    {
+        if (_plainMode)
+            _plainSeries = new ArrayList<>();
+        else
+            _jfreeDataset = new XYSeriesCollection();
+    }
+
+    int getSeriesCount()
+    {
+        if (_plainMode)
+            return _plainSeries == null ? 0 : _plainSeries.size();
+        return _jfreeDataset == null ? 0 : _jfreeDataset.getSeriesCount();
+    }
+
+    List<PlainSeries> getPlainSeries()
+    {
+        return _plainSeries;
+    }
+
+    String uniquePlainKey(String label)
+    {
+        String key = label;
+        for (int suffix = 2; ; suffix++)
+        {
+            String k = key;
+            if (_plainSeries.stream().noneMatch(ps -> ps.key.equals(k)))
+                return key;
+            key = label + " (" + suffix + ")";
+        }
+    }
+
+
+    /** Smallest range that an axis shows */
+    static final double MIN_AXIS_RANGE = 1.0;
+    private static final double LABEL_MARGIN = 0.15;
+    private static final double MULTI_LINE_LABEL_MARGIN = 0.32;
 
     public static final BasicStroke LINE = new BasicStroke(2.0f);
     public static final BasicStroke DASH_LINE = new BasicStroke(1.0f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND,
@@ -167,6 +262,19 @@ public abstract class ChromatogramDataset
             _intensityScale = quotient < 1 ? 1 : (quotient > 1000 ? 1000000 : 1000);
         }
         return _intensityScale;
+    }
+
+    /** Shown after the intensity axis label */
+    public String getIntensityScaleLabel()
+    {
+        int scale = getIntensityScale();
+        return scale == 1 ? "" : (scale == 1000 ? "10^3" : "10^6");
+    }
+
+    /** Room above the highest peak, as a fraction of its intensity. Labels with more than one line need more */
+    public double getIntensityMargin()
+    {
+        return getChartAnnotations().stream().anyMatch(a -> a.getLabels().size() > 1) ? MULTI_LINE_LABEL_MARGIN : LABEL_MARGIN;
     }
 
     // Lower bound for retention time axis. Used when we are syncing the retention time axis across plots from all replicates.
@@ -378,16 +486,28 @@ public abstract class ChromatogramDataset
             Chromatogram chromatogram = _chromInfo.createChromatogram(_run);
             if (chromatogram != null)
             {
-                _jfreeDataset = new XYSeriesCollection();
-                XYSeries series = new XYSeries(getChartTitle());
+                initSeries();
                 float[] times = chromatogram.getTimes();
                 float[] intensities = chromatogram.getIntensities(0);
                 assert times.length == intensities.length;
-                for (int i = 0; i < times.length; i++)
+                if (_plainMode)
                 {
-                    series.add(times[i], intensities[i]);
+                    PlainSeries series = new PlainSeries(getChartTitle());
+                    for (int i = 0; i < times.length; i++)
+                    {
+                        series.points.add(new double[]{times[i], intensities[i]});
+                    }
+                    _plainSeries.add(series);
                 }
-                _jfreeDataset.addSeries(series);
+                else
+                {
+                    XYSeries series = new XYSeries(getChartTitle());
+                    for (int i = 0; i < times.length; i++)
+                    {
+                        series.add(times[i], intensities[i]);
+                    }
+                    _jfreeDataset.addSeries(series);
+                }
             }
         }
     }
@@ -505,11 +625,24 @@ public abstract class ChromatogramDataset
 
         protected abstract RtRange getRtRangeSummary();
 
+        protected SummingSink addSummingSeries(String label, boolean allowDuplicateX)
+        {
+            if (_plainMode)
+            {
+                PlainSeries series = new PlainSeries(uniquePlainKey(label));
+                _plainSeries.add(series);
+                return series::addOrSum;
+            }
+            XYSeries series = new XYSeries(uniqueSeriesKey(_jfreeDataset, label), true, allowDuplicateX);
+            _jfreeDataset.addSeries(series);
+            return (x, y) -> addOrSum(series, x, y);
+        }
+
         protected PeakInChart addDataToSeries(Chromatogram chromatogram,
                                               PrecursorChromInfoPlus pChromInfo,
                                               RtRange chromatogramRtRange,
                                               int seriesIndex,
-                                              XYSeries series)
+                                              SummingSink series)
         {
             float[] times = chromatogram.getTimes();
 
@@ -568,19 +701,7 @@ public abstract class ChromatogramDataset
                     continue;
                 if(chromatogramRtRange.isBefore(times[i]))
                     break;
-                int existingIndex = series.indexOf(times[i]);
-                double summedTotal = totalIntensities[i];
-                if (existingIndex < 0)
-                {
-                    series.add(times[i], totalIntensities[i]);
-                }
-                else
-                {
-                    XYDataItem existingItem = series.getDataItem(existingIndex);
-                    summedTotal = existingItem.getYValue() + totalIntensities[i];
-                    existingItem.setY(summedTotal);
-                    series.addOrUpdate(existingItem);
-                }
+                double summedTotal = series.add(times[i], totalIntensities[i]);
                 maxTraceIntensity = Math.max(maxTraceIntensity, summedTotal);
                 if(pChromInfo.isRtInPeakBoundary(times[i]) && summedTotal > maxPeakIntensity)
                 {
@@ -650,7 +771,7 @@ public abstract class ChromatogramDataset
                 _maxDisplayIntensity = PrecursorManager.getMaxPrecursorIntensityEstimate(_generalMoleculeId);
             }
 
-            _jfreeDataset = new XYSeriesCollection();
+            initSeries();
 
             _quantative = new boolean[precursorChromInfoList.size()];
 
@@ -662,8 +783,7 @@ public abstract class ChromatogramDataset
                 if (chromatogram != null)
                 {
                     // Molecule labels omit isotope label and adduct, so two precursors can share one
-                    XYSeries series = new XYSeries(uniqueSeriesKey(_jfreeDataset, getLabel(pChromInfo)));
-                    _jfreeDataset.addSeries(series);
+                    SummingSink series = addSummingSeries(getLabel(pChromInfo), true);
                     // Instead of displaying separate peaks for each transition of this precursor,
                     // we will sum up the intensities and display a single peak for the precursor
                     PeakInChart peakInChart = addDataToSeries(chromatogram, pChromInfo,
@@ -978,7 +1098,7 @@ public abstract class ChromatogramDataset
             // Sort according to the ion order used in Skyline
             tciList.sort(new TransChromInfoPlusTransitionComparator());
 
-            _jfreeDataset = new XYSeriesCollection();
+            initSeries();
             _maxDatasetIntensity = 0.0;
             _bestTransitionPeakIntensity = 0.0;
             _bestTransitionSeriesIndex = 0;
@@ -1011,8 +1131,7 @@ public abstract class ChromatogramDataset
         protected void setDatasetValues(TransitionChromInfo transitionChromInfo, Chromatogram chromatogram,
                                         RtRange chromatogramRtRange, int seriesIndex, String label, boolean quantitative)
         {
-            PeakInChart tciPeak = addTransitionAsSeries(_jfreeDataset, chromatogram,
-                    chromatogramRtRange, transitionChromInfo, label);
+            PeakInChart tciPeak = addTransition(chromatogram, chromatogramRtRange, transitionChromInfo, label);
 
             _maxDatasetIntensity = Math.max(_maxDatasetIntensity, tciPeak.getMaxTraceIntensity()); // Max trace intensity in the displayed range
 
@@ -1089,16 +1208,39 @@ public abstract class ChromatogramDataset
             return displayRange;
         }
 
+        PeakInChart addTransition(Chromatogram chromatogram, RtRange rtRange, TransitionChromInfo tci, String label)
+        {
+            return _plainMode
+                    ? addTransitionAsPlainSeries(chromatogram, rtRange, tci, label)
+                    : addTransitionAsSeries(_jfreeDataset, chromatogram, rtRange, tci, label);
+        }
+
         // Adds a transition peak to the dataset and returns the max intensity in the displayed chromatogram trace, the
         // max intensity within the beak boundary, and the RT at the peak apex.
         GeneralMoleculeDataset.PeakInChart addTransitionAsSeries(XYSeriesCollection dataset, Chromatogram chromatogram, RtRange rtRange,
                                                                  TransitionChromInfo tci, String label)
         {
+            XYSeries series = new XYSeries(uniqueSeriesKey(dataset, label));
+            PeakInChart peak = scanTransition(chromatogram, rtRange, tci, series::add);
+            dataset.addSeries(series);
+            return peak;
+        }
+
+        GeneralMoleculeDataset.PeakInChart addTransitionAsPlainSeries(Chromatogram chromatogram, RtRange rtRange,
+                                                                      TransitionChromInfo tci, String label)
+        {
+            PlainSeries series = new PlainSeries(uniquePlainKey(label));
+            PeakInChart peak = scanTransition(chromatogram, rtRange, tci, (x, y) -> series.points.add(new double[]{x, y}));
+            _plainSeries.add(series);
+            return peak;
+        }
+
+        private GeneralMoleculeDataset.PeakInChart scanTransition(Chromatogram chromatogram, RtRange rtRange,
+                                                                  TransitionChromInfo tci, PointSink series)
+        {
             float[] times = chromatogram.getTimes();
             float[] intensities = chromatogram.getIntensities(tci.getChromatogramIndex());
             assert times.length == intensities.length : "Length of times and intensities don't match";
-
-            XYSeries series = new XYSeries(uniqueSeriesKey(dataset, label));
 
             double maxTraceIntensity = 0; // maximum intensity in the displayed range.
 
@@ -1128,7 +1270,6 @@ public abstract class ChromatogramDataset
                     bestRt = times[i];
                 }
             }
-            dataset.addSeries(series);
 
             return new PeakInChart(intensityAtPrecursorBestRt, bestRt, maxTraceIntensity, tci.getMassErrorPPM());
         }
@@ -1257,7 +1398,7 @@ public abstract class ChromatogramDataset
 
             tciList.sort(new MoleculeTransChromInfoPlusTransitionComparator());
 
-            _jfreeDataset = new XYSeriesCollection();
+            initSeries();
             _maxDatasetIntensity = 0.0;
             _bestTransitionPeakIntensity = 0.0;
             _bestTransitionSeriesIndex = 0;
@@ -1415,8 +1556,8 @@ public abstract class ChromatogramDataset
                             + chromatogram.getTransitionsCount() + " transitions.");
                 }
 
-                _jfreeDataset = new XYSeriesCollection();
-                PeakInChart tciPeak = addTransitionAsSeries(_jfreeDataset, chromatogram,
+                initSeries();
+                PeakInChart tciPeak = addTransition(chromatogram,
                         new RtRange(_tChromInfo.getStartTime(), _tChromInfo.getEndTime()),
                         _tChromInfo, getSeriesLabel());
 
@@ -1636,7 +1777,7 @@ public abstract class ChromatogramDataset
                 }
             }
 
-            _jfreeDataset = new XYSeriesCollection();
+            initSeries();
 
             _quantative = new boolean[precursorChromInfoList.size()];
 
@@ -1648,8 +1789,7 @@ public abstract class ChromatogramDataset
                 GeneralMolecule<?, ?> gm = entry.getKey();
 
                 // Issue 48258:Some very old docs have duplicate molecule names
-                XYSeries series = new XYSeries(uniqueSeriesKey(_jfreeDataset, gm.getTextId()), true, false);
-                _jfreeDataset.addSeries(series);
+                SummingSink series = addSummingSeries(gm.getTextId(), false);
                 _seriesColors.put(i, ColorGenerator.getColor(gm.getTextId(), _seriesColors.values()));
 
                 // Get the retention time range that should be displayed for this molecule

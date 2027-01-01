@@ -198,24 +198,19 @@ public class ChromatogramDisplayColumnFactory implements DisplayColumnFactory
                 String sampleName = ctx.get(_type.getSampleNameFieldKey(getBoundColumn().getFieldKey().getParent()), String.class);
 
                 String domId = GUID.makeGUID();
-                String domLabelId = domId + "-label";
 
                 ChromatogramsDataRegion dataRegion = (ChromatogramsDataRegion)ctx.getCurrentRegion();
 
                 A(at(name,FRAGMENT_PREFIX + id )).appendTo(out);
+                String chartStyle = "border: " + (highlight ? "beige" : "white") + " solid 8px; width:" + (_chartWidth + 16) + "px; min-height:" + (_chart_height + 50) + "px";
                 DIV(
                     at(
                         alt, "Chromatogram " + sampleName,
-                        style, "border: " + (highlight ? "beige" : "white") + " solid 8px; width:" + (_chartWidth + 16) + "px; min-height:" + (_chart_height + 50) + "px"
+                        style, chartStyle
                     ).id(domId)
                 ).appendTo(out);
-                DIV(
-                    at(
-                        style, "text-align: center"
-                    ).id(domLabelId)
-                ).appendTo(out);
 
-                dataRegion.addSVG(chromAction.getLocalURIString(), domId, domLabelId);
+                dataRegion.addChart(chromAction.getLocalURIString(), domId);
             }
 
             @Override

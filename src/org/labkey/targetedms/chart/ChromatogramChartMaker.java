@@ -117,13 +117,10 @@ class ChromatogramChartMaker
             chart.getXYPlot().addDomainMarker(marker, Layer.BACKGROUND);
         }
 
-        boolean isMulitLineAnnotation = false;
         // Add annotations
         for(ChromatogramDataset.ChartAnnotation annotation: chromatogramDataset.getChartAnnotations())
         {
             addAnnotation(annotation, chart);
-            if(annotation.getLabels().size() > 1)
-                isMulitLineAnnotation = true;
         }
 
         // Limit labels to one or two decimal place on the x-axis (retention time). Added second decimal place to
@@ -135,7 +132,7 @@ class ChromatogramChartMaker
         // Display scaled values in the y-axis tick labels.  The scaling factor is displayed in the axis label.
         NumberAxis yAxis = (NumberAxis)chart.getXYPlot().getRangeAxis();
         // Calculate the scaling factor AFTER the plot data has been populated
-        yAxis.setLabel(yLabel + " " + getIntensityScaleString(chromatogramDataset));
+        yAxis.setLabel(yLabel + " " + chromatogramDataset.getIntensityScaleLabel());
         yAxis.setNumberFormatOverride(new NumberFormat(){
             @Override
             public StringBuffer format(double number, StringBuffer toAppendTo, FieldPosition pos)
@@ -172,24 +169,18 @@ class ChromatogramChartMaker
         });
 
         ((NumberAxis) chart.getXYPlot().getRangeAxis()).setRangeType(RangeType.POSITIVE);
-        chart.getXYPlot().getRangeAxis().setAutoRangeMinimumSize(1.0);
+        chart.getXYPlot().getRangeAxis().setAutoRangeMinimumSize(ChromatogramDataset.MIN_AXIS_RANGE);
         ((NumberAxis) chart.getXYPlot().getDomainAxis()).setRangeType(RangeType.POSITIVE);
-        chart.getXYPlot().getDomainAxis().setAutoRangeMinimumSize(1.0);
+        chart.getXYPlot().getDomainAxis().setAutoRangeMinimumSize(ChromatogramDataset.MIN_AXIS_RANGE);
 
 
-        double smallMargin = 0.15;
-        double largeMargin = 0.32;
-        chart.getXYPlot().getRangeAxis().setUpperMargin(smallMargin);
-        if(isMulitLineAnnotation)
-            chart.getXYPlot().getRangeAxis().setUpperMargin(largeMargin);
+        double margin = chromatogramDataset.getIntensityMargin();
+        chart.getXYPlot().getRangeAxis().setUpperMargin(margin);
 
         if(chromatogramDataset.getMaxDisplayIntensity() != null)
         {
             double intensity = chromatogramDataset.getMaxDisplayIntensity();
-            double margin = intensity * smallMargin;
-            if(isMulitLineAnnotation)
-                margin = intensity * largeMargin;
-            chart.getXYPlot().getRangeAxis().setUpperBound(intensity + margin);
+            chart.getXYPlot().getRangeAxis().setUpperBound(intensity + intensity * margin);
         }
 
         Double minRt = chromatogramDataset.getMinDisplayRetentionTime();
@@ -198,18 +189,12 @@ class ChromatogramChartMaker
         if(minRt != null && maxRt != null)
         {
             chart.getXYPlot().getDomainAxis().setLowerBound(minRt);
-            chart.getXYPlot().getDomainAxis().setUpperBound(Math.max(maxRt, 1.0));
+            chart.getXYPlot().getDomainAxis().setUpperBound(Math.max(maxRt, ChromatogramDataset.MIN_AXIS_RANGE));
         }
 
         chart.getTitle().setFont(TITLE_FONT);
 
         return chart;
-    }
-
-    public String getIntensityScaleString(ChromatogramDataset dataset)
-    {
-        int scale = dataset.getIntensityScale();
-        return scale == 1 ? "" : (scale == 1000 ? "10^3" : "10^6");
     }
 
     private void setupSeriesColors(JFreeChart chart, ChromatogramDataset chromatogramDataset)
