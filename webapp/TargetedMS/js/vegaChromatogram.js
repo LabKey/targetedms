@@ -29,14 +29,46 @@ LABKEY.targetedms.VegaChromatogram = {
         const state = { disposed: false, legendElement: legendElement, hideLabels: hideLabels };
         me.charts.set(targetElement, state);
 
-        // Fetch and draw only when the chart is close to the visible area
+        state.load = function () {
+            me.load(chartUrl, targetElement, state);
+        };
+
+        // Draw visible charts first, then the others without waiting for a scroll
         state.observer = new IntersectionObserver(function (entries) {
             if (entries.some(function (e) { return e.isIntersecting; })) {
-                state.observer.disconnect();
-                me.load(chartUrl, targetElement, state);
+                me.startLoad(state);
             }
-        }, { rootMargin: '400px' });
+            else if (me.waiting.indexOf(state) < 0) {
+                me.waiting.push(state);
+                me.loadWaiting();
+            }
+        });
         state.observer.observe(targetElement);
+    },
+
+    waiting: [],
+    loadCount: 0,
+    MAX_LOADS: 4,
+
+    startLoad: function (state) {
+        this.stopWaiting(state);
+        this.loadCount++;
+        state.load();
+    },
+
+    stopWaiting: function (state) {
+        state.observer.disconnect();
+        this.waiting = this.waiting.filter(function (s) { return s !== state; });
+    },
+
+    loadWaiting: function () {
+        while (this.waiting.length && this.loadCount < this.MAX_LOADS)
+            this.startLoad(this.waiting[0]);
+    },
+
+    loadDone: function () {
+        this.loadCount--;
+        this.loadWaiting();
     },
 
     dispose: function (targetElement) {
@@ -44,7 +76,7 @@ LABKEY.targetedms.VegaChromatogram = {
         if (!state)
             return;
         state.disposed = true;
-        state.observer.disconnect();
+        this.stopWaiting(state);
         if (state.view)
             state.view.finalize();
         const shared = this.sharedLegends.get(state.legendElement);
@@ -61,19 +93,19 @@ LABKEY.targetedms.VegaChromatogram = {
         const fail = function () {
             if (!state.disposed)
                 targetElement.innerText = 'Failed to load';
+            me.loadDone();
         };
 
         LABKEY.Ajax.request({
             url: chartUrl + '&format=vega' + (state.legendElement ? '&legend=false' : ''),
             failure: fail,
             success: function (xhr) {
-                if (state.disposed)
+                if (state.disposed) {
+                    me.loadDone();
                     return;
+                }
                 try {
                     const data = JSON.parse(xhr.responseText);
-                    const points = data.panels.reduce(function (n, p) { return n + p.points.length; }, 0);
-                    // Long traces make very large SVGs, so draw them on a canvas
-                    const renderer = points > 5000 ? 'canvas' : 'svg';
                     const runtime = me.parseChart(state.hideLabels ? Object.assign({}, data, { xLabel: null }) : data, width, height, false);
 
                     // Title is page text, so users can select and copy it
@@ -86,15 +118,18 @@ LABKEY.targetedms.VegaChromatogram = {
 
                     const plot = document.createElement('div');
                     host.appendChild(plot);
-                    state.view = new vega.View(runtime, { renderer: renderer, container: plot });
+                    state.view = new vega.View(runtime, { renderer: 'svg', container: plot });
                     state.view.runAsync().then(function () {
-                        if (state.disposed)
+                        if (state.disposed) {
+                            me.loadDone();
                             return;
+                        }
                         me.addHover(host, plot, state.view, data);
                         me.addZoom(host, plot, state.view, data);
                         if (state.legendElement)
                             me.addToSharedLegend(state.legendElement, targetElement, state.view, me.allSeries(data.panels));
                         me.addExportIcons(targetElement, data, width, height);
+                        me.loadDone();
                     }).catch(fail);
                 }
                 catch (e) {
@@ -474,7 +509,7 @@ LABKEY.targetedms.VegaChromatogram = {
         reset.style.cssText = 'display: none; position: absolute; transform: translateX(-100%); padding: 1px 6px; white-space: nowrap; font-size: 11px; color: #333; background: white; border: 1px solid #aaa; border-radius: 3px; cursor: pointer';
         host.append(box, hint, reset);
         // A zoomed split chart can have an axis number that goes past the right edge
-        plot.querySelector('svg, canvas').style.overflow = 'visible';
+        plot.querySelector('svg').style.overflow = 'visible';
 
         let zoomed = false, drag = null, dragged = false;
         const area = function (i) { return me.plotArea(plot, view, i, panels.length); };
@@ -597,7 +632,7 @@ LABKEY.targetedms.VegaChromatogram = {
 
     // Position on the page, size and scales of one panel's plot area
     plotArea: function (plot, view, index, panelCount) {
-        const rect = plot.querySelector('svg, canvas').getBoundingClientRect();
+        const rect = plot.querySelector('svg').getBoundingClientRect();
         const origin = view.origin(), padding = view.padding();
         const prefix = panelCount > 1 ? 'concat_' + index + '_' : '';
         let left = rect.left + padding.left + origin[0], top = rect.top + padding.top + origin[1];

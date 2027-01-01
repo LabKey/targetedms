@@ -91,9 +91,9 @@ public class TargetedMSMultiplePeptidePlotTest extends TargetedMSTest
 
         checker().verifyEquals("Only one graph should have been displayed", 1, table.getDataRowCount());
         checker().verifyNotNull("Couldn't find plot with width " + width,
-                Locator.tagWithAttribute("rect", "width", width).findElement(getDriver()));
+                Locator.tagWithAttribute("svg", "width", width).findElement(getDriver()));
         checker().verifyNotNull("Couldn't find plot with height " + height,
-                Locator.tagWithAttribute("rect", "height", height).findElement(getDriver()));
+                Locator.tagWithAttribute("svg", "height", height).findElement(getDriver()));
         checker().verifyTrue("Incorrect replicate", isElementPresent(Locator.tagContainingText("div", replicateName)));
         checker().screenShotIfNewError("singleReplicate");
 
